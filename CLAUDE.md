@@ -1,0 +1,42 @@
+# CLAUDE.md
+
+Guidance for Claude Code working in this repository.
+
+## What this is
+
+logjudge: rubric-free LLM evaluation. Criteria come from production feedback signals in logs, not hand-written rubrics. Read `docs/design.md` before any design change — it is the source of truth (Korean). Roadmap and open tasks: `docs/design.md` §8–9.
+
+## Commands
+
+```bash
+pip install -e ".[dev]"     # core dep: pydantic only
+pytest                      # pythonpath=src is set in pyproject
+logjudge demo --no-save     # synthetic end-to-end run
+logjudge schema             # JSON Schema of LogRecord v1
+```
+
+## Architecture (src/logjudge)
+
+- `schema.py` — `LogRecord` v1, the public data contract. Changing it is a versioned change (`SCHEMA_VERSION`).
+- `reward.py` — `RewardDef`: signal weights → scalar reward; `version` is a hash.
+- `router.py` — `JudgmentRouter`: constraint → exact (`match_fn`) → gold (`corrected_output`) → estimated. Order is a design principle; do not reorder.
+- `estimators/` — plugins implementing the `Estimator` Protocol (`base.py`). New estimators go here; the engine must not need changes.
+- `evaluator.py` — sampling, prediction cache, bootstrap CI, label queue, manifest.
+- `calibration.py` — Kendall tau rank agreement (PPI planned).
+- `registry.py` — manifests; `run_id` is a hash of everything except `created_at`.
+- `demo.py` — synthetic scenario used by the CLI and the regression test.
+
+## Invariants
+
+- Core stays dependency-light: stdlib + pydantic. LLM SDKs, embeddings, PFN are optional extras, imported lazily.
+- `pending` records are excluded from samples and estimator context. `none` status is not success.
+- Estimators are never refitted when candidates or reward definitions change.
+- Every result must be reproducible from its manifest: any new knob that changes results must go into the manifest (and thus `run_id`).
+- `tests/test_evaluator.py::test_demo_regression_gate` is the phase 0 → 1 gate. Keep it green.
+- No real production logs or company-specific signal names in the repo.
+
+## Notes
+
+- Ported from a single-file prototype (`rfe.py`). One intentional change: KNN tie-breaking no longer prefers higher rewards (it was a bias), so demo scores differ slightly from the prototype; rankings are unchanged.
+- `LLMInContextEstimator` and the API clients have not been run against real APIs yet.
+- License undecided (Apache-2.0 proposed). Do not add a LICENSE file until decided.
