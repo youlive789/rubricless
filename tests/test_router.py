@@ -1,0 +1,65 @@
+import pytest
+
+from logjudge import INVALID, Candidate, JudgmentRouter, RewardDef, parse_label
+
+RD = RewardDef({"accepted": 1, "override": -1, "escalated": -2})
+
+
+class StubEstimator:
+    name = "stub"
+
+    def __init__(self):
+        self.calls = 0
+
+    def predict(self, x, y, ctx, rewards):
+        self.calls += 1
+        return 0.123
+
+
+@pytest.fixture
+def router():
+    return JudgmentRouter(RD, StubEstimator())
+
+
+def test_constraint_first(router, make_record):
+    j = router.judge(make_record(signals={"accepted": True}), INVALID, [], [])
+    assert (j.kind, j.reward, j.violation) == ("constraint", RD.failure, "invalid_label")
+
+
+def test_exact_uses_logged_reward(router, make_record):
+    rec = make_record(output="billing", signals={"escalated": True})
+    j = router.judge(rec, "billing", [], [])
+    assert (j.kind, j.reward) == ("exact", -2)
+
+
+def test_gold_compares_with_correction(router, make_record):
+    rec = make_record(output="billing", signals={"override": True, "corrected_output": "account"})
+    assert router.judge(rec, "account", [], []).reward == RD.success
+    assert router.judge(rec, "other", [], []).reward == RD.failure
+    assert router.judge(rec, "other", [], []).kind == "gold"
+
+
+def test_estimated_only_on_disagreement_without_gold(make_record):
+    est = StubEstimator()
+    r = JudgmentRouter(RD, est)
+    j = r.judge(make_record(output="billing"), "account", [], [])
+    assert (j.kind, j.reward, est.calls) == ("estimated", 0.123, 1)
+
+
+def test_custom_match_fn(make_record):
+    r = JudgmentRouter(RD, StubEstimator(), constraints=[],
+                       match_fn=lambda a, b: a.lower() == b.lower())
+    rec = make_record(output="Billing", signals={"accepted": True})
+    assert r.judge(rec, "billing", [], []).kind == "exact"
+
+
+def test_parse_label():
+    labels = ["billing", "account"]
+    assert parse_label(" Billing\n", labels) == "billing"
+    assert parse_label("I think: account.", labels) == "account"
+    assert parse_label("unsure", labels) == INVALID
+
+
+def test_candidate_needs_one_backend():
+    with pytest.raises(ValueError):
+        Candidate("x")
