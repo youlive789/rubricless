@@ -37,6 +37,7 @@ rubricless schema             # JSON Schema of LogRecord v1
 - Gold and estimated rewards come from logged data, never from assumed success values (that biased every challenger upward).
 - Behaviour changes in estimators or the router must bump `__version__` or the estimator `name`; `run_id` does not hash code, so the registry will otherwise refuse the new results.
 - No real production logs or company-specific signal names in the repo.
+- Platform (planned, `docs/design.md` §10) is a separate package. Production logs and input texts never go into its DB: a runner in the user's environment reads them through `LogSource` plugins (for runs and for labeling text), and the platform stores only source descriptors, record ids and hashes.
 
 ## Docs
 
@@ -47,4 +48,4 @@ rubricless schema             # JSON Schema of LogRecord v1
 
 - Ported from a single-file prototype (`rfe.py`). One intentional change: KNN tie-breaking no longer prefers higher rewards (it was a bias), so demo scores differ slightly from the prototype; rankings are unchanged.
 - `LLMInContextEstimator` and the API clients have not been run against real APIs yet.
-- License undecided (Apache-2.0 proposed). Do not add a LICENSE file until decided.
+- License: Apache-2.0, for the core and the platform alike.
