@@ -32,10 +32,12 @@ def test_exact_uses_logged_reward(router, make_record):
     assert (j.kind, j.reward) == ("exact", -2)
 
 
-def test_gold_compares_with_correction(router, make_record):
+def test_gold_uses_data_not_assumed_rewards(router, make_record):
     rec = make_record(output="billing", signals={"override": True, "corrected_output": "account"})
-    assert router.judge(rec, "account", [], []).reward == RD.success
-    assert router.judge(rec, "other", [], []).reward == RD.failure
+    # correct: what the gold output earns per the estimator, not a fixed maximum
+    assert router.judge(rec, "account", [], []).reward == 0.123
+    # wrong: what the wrong logged output actually earned on this record
+    assert router.judge(rec, "other", [], []).reward == RD.score(rec.signals)
     assert router.judge(rec, "other", [], []).kind == "gold"
 
 

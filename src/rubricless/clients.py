@@ -18,7 +18,7 @@ class AnthropicClient(LLMClient):
         self._client = anthropic.Anthropic()
         self.model = model
         self.max_tokens = max_tokens
-        self.name = f"anthropic:{model}"
+        self.name = f"anthropic:{model}:max{max_tokens}"
 
     def complete(self, system: str, user: str) -> str:
         resp = self._client.messages.create(

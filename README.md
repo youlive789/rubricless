@@ -46,10 +46,10 @@ For every candidate output, the judgment router assigns a reward in a fixed orde
 | --- | --- | --- |
 | 1. Constraint | a hard rule is violated (e.g. invalid label) | failure |
 | 2. Exact | the output matches what was logged | the observed reward, as-is |
-| 3. Gold | a person corrected the logged output | compare with the correction |
+| 3. Gold | a person corrected the logged output | correct: what the correct output earns in the logs; wrong: what the logged wrong output earned |
 | 4. Estimate | anything else | predicted by a pluggable estimator |
 
-Only step 4 needs a model, and only on the slice where candidates disagree with production. A small gold set then checks whether the estimator ranks candidates correctly. Every run is saved as a manifest whose `run_id` is a hash of all its versions (log window, reward definition, estimator, constraints, candidates, sampling), so any result can be reproduced.
+Only step 4 needs a model, and only on the slice where candidates disagree with production. Each candidate is compared with production as a paired difference on the same records (`delta_ci95`), and an A/A test checks that a candidate as good as production does not look better. A small gold set then checks whether the estimator ranks candidates correctly. Every run is saved as a manifest whose `run_id` is a hash of all its inputs (log contents, reward definition, estimator, constraints, candidates, sampling, code version); results are not hashed, and the registry refuses to save different results under the same `run_id`.
 
 The only things a person defines are **a few signal weights** and **a minimal set of hard constraints**.
 
@@ -125,6 +125,7 @@ The schema is the project's public contract. Any service that writes these field
 | `timestamp` | yes | when it happened |
 | `selection_reason` | recommended | why this model served the request (for confounding correction) |
 | `actor_id`, `ui_version` | recommended | who gave feedback, on which screen |
+| `propensity` | optional | probability the logging policy chose this output; required for confounding correction |
 | `confidence`, `trace` | optional | model confidence; per-step records for agents |
 
 Full specification: [docs/design.md](docs/design.md#4-데이터-계약-로그-스키마-v1).
@@ -141,7 +142,7 @@ class Estimator(Protocol):
 
 | Estimator | Status | Notes |
 | --- | --- | --- |
-| `KNNEstimator` | available | offline baseline; similar inputs that got the same output |
+| `KNNEstimator` | available | offline baseline; nearest inputs that logged the same output or were corrected away from it |
 | `LLMInContextEstimator` | available, not yet validated on real APIs | logged examples in context, predicts the new reward |
 | Feedback-derived judge | planned | extracts criteria from edited vs. accepted outputs |
 | PFN-OPE | planned | pretrained amortized OPE estimator |
@@ -151,7 +152,7 @@ class Estimator(Protocol):
 | Phase | Scope | Gate to the next phase |
 | --- | --- | --- |
 | **0. Foundation** ✅ | package layout, log schema v1, tests | demo regression test passes |
-| **1. Classification MVP** | PPI calibration, release gate, `rubricless diff`, real API validation | rank agreement τ ≥ 0.6 on one real task |
+| **1. Classification MVP** | PPI calibration, release gate, `rubricless diff`, real API validation | rank agreement τ ≥ 0.6 on one real task with ≥ 5 candidates, and the A/A test passes |
 | **2. Second task** | signal adapters, generation tasks, feedback-derived judge | a new task plugs in **without engine changes** |
 | **3. Release & extend** | v0.1 on PyPI, public benchmark, agents, PFN-OPE | — |
 

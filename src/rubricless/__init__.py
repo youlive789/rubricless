@@ -1,4 +1,6 @@
 """rubricless — rubric-free LLM evaluation from production feedback logs."""
+__version__ = "0.0.2"  # defined first: evaluator records it in every manifest
+
 from .calibration import gold_accuracy, rank_agreement
 from .candidate import INVALID, Candidate, parse_label
 from .clients import AnthropicClient, LLMClient, OpenAIClient
@@ -9,8 +11,6 @@ from .registry import RunRegistry, make_run_id
 from .reward import RewardDef
 from .router import Judgment, JudgmentRouter, exact_match
 from .schema import SCHEMA_VERSION, LogRecord, json_schema
-
-__version__ = "0.0.1"
 
 __all__ = [
     "AnthropicClient", "Candidate", "Estimator", "Evaluator", "HardConstraint", "INVALID",

@@ -23,7 +23,7 @@ rubricless schema             # JSON Schema of LogRecord v1
 - `estimators/` — plugins implementing the `Estimator` Protocol (`base.py`). New estimators go here; the engine must not need changes.
 - `evaluator.py` — sampling, prediction cache, bootstrap CI, label queue, manifest.
 - `calibration.py` — Kendall tau rank agreement (PPI planned).
-- `registry.py` — manifests; `run_id` is a hash of everything except `created_at`.
+- `registry.py` — manifests; `run_id` hashes inputs only (not results). Saving different results under an existing `run_id` raises.
 - `demo.py` — synthetic scenario used by the CLI and the regression test.
 
 ## Invariants
@@ -33,6 +33,9 @@ rubricless schema             # JSON Schema of LogRecord v1
 - Estimators are never refitted when candidates or reward definitions change.
 - Every result must be reproducible from its manifest: any new knob that changes results must go into the manifest (and thus `run_id`).
 - `tests/test_evaluator.py::test_demo_regression_gate` is the phase 0 → 1 gate. Keep it green.
+- `test_aa_same_quality_candidate_is_not_better_than_logged_policy` guards estimator bias: a candidate as accurate as production must not beat it. Do not loosen it to make a change pass.
+- Gold and estimated rewards come from logged data, never from assumed success values (that biased every challenger upward).
+- Behaviour changes in estimators or the router must bump `__version__` or the estimator `name`; `run_id` does not hash code, so the registry will otherwise refuse the new results.
 - No real production logs or company-specific signal names in the repo.
 
 ## Docs

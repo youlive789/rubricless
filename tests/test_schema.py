@@ -31,6 +31,13 @@ def test_gold_property(make_record):
     assert make_record(signals={"accepted": True}).gold is None
 
 
+def test_propensity_is_a_probability(make_record):
+    assert make_record(propensity=0.2).propensity == 0.2
+    for bad in (0, 1.5):
+        with pytest.raises(ValidationError):
+            make_record(propensity=bad)
+
+
 def test_unknown_field_rejected(make_record):
     with pytest.raises(ValidationError):
         make_record(extra_field=1)
@@ -39,5 +46,5 @@ def test_unknown_field_rejected(make_record):
 def test_json_schema_has_contract_fields():
     props = json_schema()["properties"]
     for name in ("id", "input", "output", "policy_version", "signals",
-                 "signal_status", "timestamp", "selection_reason"):
+                 "signal_status", "timestamp", "selection_reason", "propensity"):
         assert name in props
