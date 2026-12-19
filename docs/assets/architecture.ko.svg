@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="612" viewBox="0 0 960 612" font-family="Inter, -apple-system, 'Segoe UI', 'Apple SD Gothic Neo', 'Noto Sans KR', Helvetica, Arial, sans-serif" role="img" aria-label="rubricless architecture">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9CA3AF"/></marker></defs>
+<rect x="1" y="1" width="958" height="610" rx="16" fill="#FFFFFF" stroke="#E5E7EB"/>
+<rect x="40" y="32" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="170.0" y="61.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">운영 로그</text><text x="170.0" y="81.0" text-anchor="middle" font-size="12.5" fill="#6B7280">입력 · 출력 · 피드백 신호</text>
+<rect x="350" y="32" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="480.0" y="61.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">후보</text><text x="480.0" y="81.0" text-anchor="middle" font-size="12.5" fill="#6B7280">프롬프트 × 모델, 버전 관리</text>
+<rect x="660" y="32" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="790.0" y="61.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">보상 정의</text><text x="790.0" y="81.0" text-anchor="middle" font-size="12.5" fill="#6B7280">신호 가중치 몇 줄, 버전 관리</text>
+<path d="M170 96V126" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M480 96V126" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M790 96V126" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="40" y="128" width="880" height="232" rx="14" fill="none" stroke="#6366F1" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="60" y="154" font-size="14" font-weight="600" fill="#6366F1">평가 엔진</text>
+<rect x="60" y="166" width="840" height="60" rx="10" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5"/><text x="480.0" y="193.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">판정 라우터</text><text x="480.0" y="213.0" text-anchor="middle" font-size="12.5" fill="#6B7280">제약  →  기존 출력 일치  →  사람 정정  →  추정</text>
+<path d="M480 226V246" fill="none" stroke="#9CA3AF" stroke-width="1.5"/>
+<path d="M157 246H803" fill="none" stroke="#9CA3AF" stroke-width="1.5"/>
+<path d="M157 246V266" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M372 246V266" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M587 246V266" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M803 246V266" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="60" y="268" width="195" height="72" rx="10" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5"/><text x="157.5" y="301.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">KNN</text><text x="157.5" y="321.0" text-anchor="middle" font-size="12.5" fill="#6B7280">오프라인 기준선</text>
+<rect x="275" y="268" width="195" height="72" rx="10" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5"/><text x="372.5" y="301.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">LLM judge</text><text x="372.5" y="321.0" text-anchor="middle" font-size="12.5" fill="#6B7280">로그 예시를 컨텍스트로</text>
+<rect x="490" y="268" width="195" height="72" rx="10" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5" stroke-dasharray="6 5"/><text x="587.5" y="301.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">피드백 유도 judge</text><text x="587.5" y="321.0" text-anchor="middle" font-size="12.5" fill="#6B7280">고친 출력에서 기준 추출</text>
+<rect x="705" y="268" width="195" height="72" rx="10" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5" stroke-dasharray="6 5"/><text x="802.5" y="301.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">PFN-OPE</text><text x="802.5" y="321.0" text-anchor="middle" font-size="12.5" fill="#6B7280">사전학습 평가기</text>
+<path d="M170 360V398" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M790 360V398" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="40" y="400" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="170.0" y="429.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">라벨링 큐</text><text x="170.0" y="449.0" text-anchor="middle" font-size="12.5" fill="#6B7280">갈린 건 우선</text>
+<path d="M300 432H348" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="350" y="400" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="480.0" y="429.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">정답 셋</text><text x="480.0" y="449.0" text-anchor="middle" font-size="12.5" fill="#6B7280">소량, 계속 갱신</text>
+<path d="M610 432H658" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="660" y="400" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="790.0" y="429.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">보정</text><text x="790.0" y="449.0" text-anchor="middle" font-size="12.5" fill="#6B7280">순위 일치 · PPI(예정)</text>
+<path d="M790 464V494" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="660" y="496" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5" stroke-dasharray="6 5"/><text x="790.0" y="525.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">배포 게이트</text><text x="790.0" y="545.0" text-anchor="middle" font-size="12.5" fill="#6B7280">통과 · 보류 · 추가 라벨</text>
+<path d="M660 528H612" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="350" y="496" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="480.0" y="525.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">실행 레지스트리</text><text x="480.0" y="545.0" text-anchor="middle" font-size="12.5" fill="#6B7280">run_id = 버전 해시</text>
+<path d="M350 528H302" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="40" y="496" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5" stroke-dasharray="6 5"/><text x="170.0" y="525.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">대시보드</text><text x="170.0" y="545.0" text-anchor="middle" font-size="12.5" fill="#6B7280">추세 · 드리프트 경보</text>
+<rect x="40" y="580" width="28" height="14" rx="3" fill="none" stroke="#6B7280" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="76" y="592" font-size="12.5" fill="#6B7280">예정</text>
+</svg>

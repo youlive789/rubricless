@@ -1,0 +1,180 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img src="docs/assets/logo-light.svg" alt="rubricless" width="340">
+  </picture>
+</p>
+
+<p align="center">
+  <strong>운영 피드백으로 하는, 루브릭 없는 LLM 평가.</strong><br>
+  금방 낡는 루브릭 대신, 사용자의 정정·에스컬레이션·편집이 "좋은 출력"을 정의합니다.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/status-alpha-orange" alt="Status: alpha">
+  <img src="https://img.shields.io/badge/license-TBD-lightgrey" alt="License: TBD">
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <b>한국어</b>
+</p>
+
+---
+
+## 왜 만들었나
+
+대부분의 LLM 평가는 루브릭에서 시작합니다. 누군가 세부 기준을 쓰고, eval 셋에 라벨을 붙이고, 새 모델을 그 기준으로 채점하죠. 현실에서는 이렇게 됩니다.
+
+- **루브릭이 규칙 기반 코드가 됩니다.** 예외 케이스마다 기준이 하나씩 늘어납니다.
+- **eval 셋이 금방 낡습니다.** 실제 트래픽은 몇 주 만에 eval 셋과 달라집니다.
+- **"좋은 출력"의 기준이 계속 바뀝니다.** 비즈니스가 바뀔 때마다 루브릭을 다시 쓰고 다시 라벨링해야 합니다.
+
+rubricless는 기준을 다른 곳으로 옮깁니다. **시스템이 이미 모으고 있는 피드백**, 즉 사람이 출력을 고치거나, 상위로 넘기거나, 초안을 다시 쓰거나, 그대로 수락한 기록입니다. 후보 프롬프트와 모델을 이 로그로 오프라인에서 비교하고, 후보나 보상 정의가 바뀌어도 평가기를 다시 학습하지 않습니다.
+
+이 접근은 off-policy evaluation(OPE), 특히 [PFN-OPE](https://arxiv.org/abs/2610.10848)의 문제 설정에서 출발했고, 소량의 정답 셋을 계속 갱신하며 추정치를 보정합니다.
+
+## 작동 방식
+
+<p align="center">
+  <img src="docs/assets/architecture.ko.svg" alt="rubricless 아키텍처" width="860">
+</p>
+
+판정 라우터는 후보 출력 1건마다 정해진 순서로 보상을 매깁니다.
+
+| 단계 | 조건 | 보상 |
+| --- | --- | --- |
+| 1. 제약 | 하드 규칙 위반 (예: 없는 라벨) | 실패 |
+| 2. 일치 | 로그에 남은 출력과 같음 | 관측된 보상 그대로 |
+| 3. 정답 | 사람이 로그 출력을 정정함 | 정정본과 비교 |
+| 4. 추정 | 나머지 전부 | 교체 가능한 추정기로 예측 |
+
+모델이 필요한 건 4단계뿐이고, 그것도 후보가 운영 출력과 갈리는 구간에만 씁니다. 그다음 소량의 정답 셋으로 추정기가 후보 순위를 제대로 매기는지 확인합니다. 모든 실행은 매니페스트로 저장되고, `run_id`는 모든 버전(로그 구간, 보상 정의, 추정기, 제약, 후보, 샘플링)의 해시라서 어떤 결과든 재현할 수 있습니다.
+
+사람이 정하는 것은 **신호 가중치 몇 줄**과 **최소한의 하드 제약**뿐입니다.
+
+## 빠른 시작
+
+```bash
+git clone https://github.com/youlive789/rubricless && cd rubricless
+pip install -e ".[dev]"
+
+rubricless demo        # API 키 없이 도는 합성 분류 시나리오
+rubricless schema      # 로그 스키마 출력 (JSON Schema)
+pytest
+```
+
+데모는 합성 고객 문의 로그 1,500건으로 후보 3개를 비교한 뒤, 보상 정의를 바꿔서 아무것도 재학습하지 않고 다시 순위를 매깁니다.
+
+## 사용법
+
+```python
+from rubricless import (Candidate, Evaluator, KNNEstimator, LogRecord,
+                        RewardDef, RunRegistry, format_report)
+
+# 1. 표준 스키마로 된 로그
+logs = [
+    LogRecord(id="t-1", input="카드 이중결제 환불 요청", output="billing",
+              policy_version="prod-v3", signals={"accepted": True},
+              signal_status="final", timestamp="2026-12-01T09:00:00"),
+    LogRecord(id="t-2", input="비밀번호 재설정 후 로그인 불가", output="billing",
+              policy_version="prod-v3",
+              signals={"override": True, "corrected_output": "account"},
+              signal_status="final", timestamp="2026-12-01T09:05:00"),
+    # ...
+]
+
+# 2. "좋은 출력"의 정의: 루브릭이 아니라 신호 가중치 몇 줄
+reward = RewardDef({"accepted": 1, "override": -1, "escalated": -2})
+
+# 3. 비교할 후보 (아무 LLM 클라이언트나 일반 함수)
+candidates = [
+    Candidate("prompt-v4", system_prompt="문의를 분류하세요.", client=my_client),
+    Candidate("prompt-v5", system_prompt="문의를 분류하세요. 다음을 고려해서 ...", client=my_client),
+]
+
+ev = Evaluator(labels=["billing", "technical", "account", "other"],
+               estimator=KNNEstimator(), registry=RunRegistry("runs"))
+manifest = ev.run(candidates, logs, reward, n_sample=400, gold_set=gold_set)
+print(format_report(manifest))
+```
+
+실제 모델을 쓰려면 추가 패키지를 설치하고 클라이언트를 넘기면 됩니다.
+
+```bash
+pip install -e ".[anthropic]"   # 또는 ".[openai]"
+```
+
+```python
+from rubricless import AnthropicClient, LLMInContextEstimator
+
+client = AnthropicClient("<model-id>")
+estimator = LLMInContextEstimator(client)   # 응답 파싱 실패 시 KNN으로 대체
+```
+
+## 로그 스키마
+
+스키마는 이 프로젝트의 공개 계약입니다. 아래 필드를 남기는 서비스라면 어디든 평가할 수 있습니다.
+
+| 필드 | 필수 | 설명 |
+| --- | --- | --- |
+| `id`, `input`, `output` | 필수 | 기록된 상호작용 |
+| `policy_version` | 필수 | `output`을 낸 모델·프롬프트 버전 |
+| `signals` | 필수 | 피드백. 예: `accepted`, `override` + `corrected_output`, `escalated`, `edit_distance` |
+| `signal_status` | 필수 | `final`, `pending`(피드백이 아직 올 수 있음), `none`(피드백 없이 확정 — 성공이 **아님**) |
+| `timestamp` | 필수 | 발생 시각 |
+| `selection_reason` | 권장 | 이 모델이 요청을 처리하게 된 이유 (교란 보정용) |
+| `actor_id`, `ui_version` | 권장 | 누가 어느 화면에서 피드백을 남겼는지 |
+| `confidence`, `trace` | 선택 | 모델 confidence, 에이전트의 단계별 기록 |
+
+전체 명세: [docs/design.md](docs/design.md#4-데이터-계약-로그-스키마-v1)
+
+## 추정기
+
+추정기는 하나의 인터페이스 뒤에 있는 플러그인입니다.
+
+```python
+class Estimator(Protocol):
+    name: str
+    def predict(self, x: str, y: str, ctx: Sequence[LogRecord], rewards: Sequence[float]) -> float: ...
+```
+
+| 추정기 | 상태 | 설명 |
+| --- | --- | --- |
+| `KNNEstimator` | 사용 가능 | 오프라인 기준선. 비슷한 입력에 같은 출력을 낸 로그의 보상 |
+| `LLMInContextEstimator` | 사용 가능, 실제 API 검증 전 | 로그 예시를 컨텍스트로 넣고 새 보상 예측 |
+| 피드백 유도 judge | 예정 | 고친 출력과 그대로 쓴 출력의 차이에서 기준 추출 |
+| PFN-OPE | 예정 | 사전학습된 amortized OPE 추정기 |
+
+## 로드맵
+
+| 단계 | 범위 | 다음 단계 게이트 |
+| --- | --- | --- |
+| **0. 기반** ✅ | 패키지 구조, 로그 스키마 v1, 테스트 | 데모 회귀 테스트 통과 |
+| **1. 분류 MVP** | PPI 보정, 배포 게이트, `rubricless diff`, 실제 API 검증 | 실제 태스크 1개에서 순위 일치 τ ≥ 0.6 |
+| **2. 두 번째 태스크** | 신호 어댑터, 생성 태스크, 피드백 유도 judge | **엔진 수정 없이** 새 태스크 연결 |
+| **3. 공개와 확장** | PyPI v0.1, 공개 벤치마크, 에이전트, PFN-OPE | — |
+
+미해결 설계 과제는 [docs/design.md 8장](docs/design.md#8-미해결-설계-과제)에서 관리합니다.
+
+## 관련 연구
+
+- [Amortized Off-Policy Evaluation for LLMs (PFN-OPE)](https://arxiv.org/abs/2610.10848)
+- [Off-Policy Evaluation from Logged Human Feedback](https://arxiv.org/abs/2406.10030)
+- [AutoEval Done Right: Using Synthetic Data for Model Evaluation (PPI)](https://arxiv.org/abs/2403.07008)
+- [The Partial Testimony of Logs: Evaluation under Confounded Model Choice](https://arxiv.org/abs/2605.01311)
+
+더 많은 목록은 [docs/design.md 7장](docs/design.md#7-관련-연구)에 있습니다.
+
+## 기여하기
+
+아직 초기 단계라 코드만큼 설계 피드백도 환영합니다. PR 전에 확인해 주세요.
+
+- [docs/design.md](docs/design.md)를 먼저 읽어 주세요. 특히 설계 원칙과 판정 순서.
+- 코어는 가볍게 유지합니다(표준 라이브러리 + pydantic). SDK는 선택 설치로 넣습니다.
+- `test_demo_regression_gate`를 포함해 `pytest`가 통과해야 합니다.
+- 실제 운영 로그는 절대 커밋하지 않습니다. 합성 데이터나 공개 데이터만 씁니다.
+
+## 라이선스
+
+미정 (Apache-2.0 검토 중).

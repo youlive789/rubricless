@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="612" viewBox="0 0 960 612" font-family="Inter, -apple-system, 'Segoe UI', 'Apple SD Gothic Neo', 'Noto Sans KR', Helvetica, Arial, sans-serif" role="img" aria-label="rubricless architecture">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9CA3AF"/></marker></defs>
+<rect x="1" y="1" width="958" height="610" rx="16" fill="#FFFFFF" stroke="#E5E7EB"/>
+<rect x="40" y="32" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="170.0" y="61.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">Production logs</text><text x="170.0" y="81.0" text-anchor="middle" font-size="12.5" fill="#6B7280">input · output · feedback signals</text>
+<rect x="350" y="32" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="480.0" y="61.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">Candidates</text><text x="480.0" y="81.0" text-anchor="middle" font-size="12.5" fill="#6B7280">prompt × model, versioned</text>
+<rect x="660" y="32" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="790.0" y="61.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">Reward definition</text><text x="790.0" y="81.0" text-anchor="middle" font-size="12.5" fill="#6B7280">a few signal weights, versioned</text>
+<path d="M170 96V126" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M480 96V126" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M790 96V126" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="40" y="128" width="880" height="232" rx="14" fill="none" stroke="#6366F1" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="60" y="154" font-size="14" font-weight="600" fill="#6366F1">Evaluation engine</text>
+<rect x="60" y="166" width="840" height="60" rx="10" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5"/><text x="480.0" y="193.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">Judgment router</text><text x="480.0" y="213.0" text-anchor="middle" font-size="12.5" fill="#6B7280">constraint  →  exact match  →  human correction  →  estimate</text>
+<path d="M480 226V246" fill="none" stroke="#9CA3AF" stroke-width="1.5"/>
+<path d="M157 246H803" fill="none" stroke="#9CA3AF" stroke-width="1.5"/>
+<path d="M157 246V266" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M372 246V266" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M587 246V266" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M803 246V266" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="60" y="268" width="195" height="72" rx="10" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5"/><text x="157.5" y="301.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">KNN</text><text x="157.5" y="321.0" text-anchor="middle" font-size="12.5" fill="#6B7280">offline baseline</text>
+<rect x="275" y="268" width="195" height="72" rx="10" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5"/><text x="372.5" y="301.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">LLM judge</text><text x="372.5" y="321.0" text-anchor="middle" font-size="12.5" fill="#6B7280">log examples in context</text>
+<rect x="490" y="268" width="195" height="72" rx="10" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5" stroke-dasharray="6 5"/><text x="587.5" y="301.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">Feedback-derived judge</text><text x="587.5" y="321.0" text-anchor="middle" font-size="12.5" fill="#6B7280">criteria from edits</text>
+<rect x="705" y="268" width="195" height="72" rx="10" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5" stroke-dasharray="6 5"/><text x="802.5" y="301.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">PFN-OPE</text><text x="802.5" y="321.0" text-anchor="middle" font-size="12.5" fill="#6B7280">pretrained estimator</text>
+<path d="M170 360V398" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<path d="M790 360V398" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="40" y="400" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="170.0" y="429.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">Label queue</text><text x="170.0" y="449.0" text-anchor="middle" font-size="12.5" fill="#6B7280">disagreements first</text>
+<path d="M300 432H348" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="350" y="400" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="480.0" y="429.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">Gold set</text><text x="480.0" y="449.0" text-anchor="middle" font-size="12.5" fill="#6B7280">small, kept fresh</text>
+<path d="M610 432H658" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="660" y="400" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="790.0" y="429.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">Calibration</text><text x="790.0" y="449.0" text-anchor="middle" font-size="12.5" fill="#6B7280">rank agreement · PPI (planned)</text>
+<path d="M790 464V494" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="660" y="496" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5" stroke-dasharray="6 5"/><text x="790.0" y="525.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">Release gate</text><text x="790.0" y="545.0" text-anchor="middle" font-size="12.5" fill="#6B7280">pass · hold · more labels</text>
+<path d="M660 528H612" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="350" y="496" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="480.0" y="525.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">Run registry</text><text x="480.0" y="545.0" text-anchor="middle" font-size="12.5" fill="#6B7280">run_id = hash of versions</text>
+<path d="M350 528H302" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="40" y="496" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5" stroke-dasharray="6 5"/><text x="170.0" y="525.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">Dashboard</text><text x="170.0" y="545.0" text-anchor="middle" font-size="12.5" fill="#6B7280">trends · drift alerts</text>
+<rect x="40" y="580" width="28" height="14" rx="3" fill="none" stroke="#6B7280" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="76" y="592" font-size="12.5" fill="#6B7280">planned</text>
+</svg>

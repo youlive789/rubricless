@@ -35,6 +35,11 @@ rubricless schema             # JSON Schema of LogRecord v1
 - `tests/test_evaluator.py::test_demo_regression_gate` is the phase 0 → 1 gate. Keep it green.
 - No real production logs or company-specific signal names in the repo.
 
+## Docs
+
+- `README.md` (English) and `README.ko.md` (Korean) are kept in sync: change both together.
+- Architecture images are generated: edit `docs/assets/make_architecture.py`, then run it to rewrite `architecture.{en,ko}.svg`. Dashed boxes mean "planned"; update them as features land.
+
 ## Notes
 
 - Ported from a single-file prototype (`rfe.py`). One intentional change: KNN tie-breaking no longer prefers higher rewards (it was a bias), so demo scores differ slightly from the prototype; rankings are unchanged.

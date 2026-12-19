@@ -1,46 +1,180 @@
-# rubricless
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img src="docs/assets/logo-light.svg" alt="rubricless" width="340">
+  </picture>
+</p>
 
-**Rubric-free LLM evaluation from production feedback logs.**
+<p align="center">
+  <strong>Rubric-free LLM evaluation from production feedback.</strong><br>
+  Let your users' corrections, escalations and edits define "good" — not a rubric that goes stale.
+</p>
 
-사람이 쓴 루브릭 대신 운영 로그의 피드백 신호(정정, 에스컬레이션, 수락, 편집량)를 기준으로 후보 모델·프롬프트를 오프라인에서 비교합니다. 후보나 보상 정의가 바뀌어도 평가기를 다시 학습하지 않고, 모든 실행은 버전 해시로 재현됩니다.
+<p align="center">
+  <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/status-alpha-orange" alt="Status: alpha">
+  <img src="https://img.shields.io/badge/license-TBD-lightgrey" alt="License: TBD">
+</p>
 
-> 상태: 0.0.1, 설계·프로토타입 단계. API는 바뀔 수 있습니다.
+<p align="center">
+  <b>English</b> · <a href="README.ko.md">한국어</a>
+</p>
 
-## 빠른 시작
+---
+
+## Why
+
+Most LLM evaluation starts with a rubric: someone writes detailed criteria, labels an eval set, and scores new models against it. In practice:
+
+- **Rubrics turn into rule-based code.** Every edge case becomes another criterion.
+- **Eval sets go stale.** Real traffic drifts away from them within weeks.
+- **"Good" keeps changing.** Each business change means rewriting the rubric and relabeling.
+
+rubricless moves the criteria somewhere else: into the **feedback your system already collects** — a person overriding an output, escalating a ticket, rewriting a draft, or accepting it as is. Candidate prompts and models are compared offline against these logs, and the evaluator is never refitted when candidates or the reward definition change.
+
+The approach builds on off-policy evaluation (OPE), in particular the setting of [PFN-OPE](https://arxiv.org/abs/2610.10848), and corrects its estimates with a small, continuously refreshed gold set.
+
+## How it works
+
+<p align="center">
+  <img src="docs/assets/architecture.en.svg" alt="rubricless architecture" width="860">
+</p>
+
+For every candidate output, the judgment router assigns a reward in a fixed order:
+
+| Step | When | Reward |
+| --- | --- | --- |
+| 1. Constraint | a hard rule is violated (e.g. invalid label) | failure |
+| 2. Exact | the output matches what was logged | the observed reward, as-is |
+| 3. Gold | a person corrected the logged output | compare with the correction |
+| 4. Estimate | anything else | predicted by a pluggable estimator |
+
+Only step 4 needs a model, and only on the slice where candidates disagree with production. A small gold set then checks whether the estimator ranks candidates correctly. Every run is saved as a manifest whose `run_id` is a hash of all its versions (log window, reward definition, estimator, constraints, candidates, sampling), so any result can be reproduced.
+
+The only things a person defines are **a few signal weights** and **a minimal set of hard constraints**.
+
+## Quickstart
 
 ```bash
+git clone https://github.com/youlive789/rubricless && cd rubricless
 pip install -e ".[dev]"
-rubricless demo          # API 키 없이 합성 분류 시나리오 실행
-rubricless schema        # 로그 스키마 v1 (JSON Schema)
+
+rubricless demo        # synthetic classification scenario, no API key needed
+rubricless schema      # print the log schema (JSON Schema)
 pytest
 ```
 
-## 작동 방식
+The demo compares three candidates on 1,500 synthetic support-ticket logs, then switches the reward definition and re-ranks them without refitting anything.
 
-후보 출력 1건마다 보상을 이 순서로 정합니다.
-
-1. 하드 제약 위반 → 실패
-2. 기존 출력과 일치 → 로그에 관측된 보상 그대로
-3. 사람이 정정한 정답 있음 → 정답과 비교
-4. 나머지 → 추정기(KNN, LLM in-context judge, …)로 예측
-
-그 뒤 소량 정답 셋으로 평가기를 검증하고, 결과를 `runs/<run_id>.json` 매니페스트로 남깁니다.
+## Usage
 
 ```python
-from rubricless import Candidate, Evaluator, KNNEstimator, RewardDef, RunRegistry
+from rubricless import (Candidate, Evaluator, KNNEstimator, LogRecord,
+                        RewardDef, RunRegistry, format_report)
 
+# 1. Logs in the standard schema
+logs = [
+    LogRecord(id="t-1", input="Refund for a double card charge", output="billing",
+              policy_version="prod-v3", signals={"accepted": True},
+              signal_status="final", timestamp="2026-12-01T09:00:00"),
+    LogRecord(id="t-2", input="Can't log in after password reset", output="billing",
+              policy_version="prod-v3",
+              signals={"override": True, "corrected_output": "account"},
+              signal_status="final", timestamp="2026-12-01T09:05:00"),
+    # ...
+]
+
+# 2. What "good" means: a few signal weights, not a rubric
 reward = RewardDef({"accepted": 1, "override": -1, "escalated": -2})
+
+# 3. Candidates to compare (any LLM client, or a plain function)
+candidates = [
+    Candidate("prompt-v4", system_prompt="Classify the ticket.", client=my_client),
+    Candidate("prompt-v5", system_prompt="Classify the ticket. Think about ...", client=my_client),
+]
+
 ev = Evaluator(labels=["billing", "technical", "account", "other"],
                estimator=KNNEstimator(), registry=RunRegistry("runs"))
 manifest = ev.run(candidates, logs, reward, n_sample=400, gold_set=gold_set)
+print(format_report(manifest))
 ```
 
-실제 API를 쓰려면 `pip install -e ".[anthropic]"` 후 `AnthropicClient`를 후보나 `LLMInContextEstimator`에 넘기면 됩니다.
+To use a real model, install an extra and pass a client:
 
-## 문서
+```bash
+pip install -e ".[anthropic]"   # or ".[openai]"
+```
 
-- [docs/design.md](docs/design.md): 문제 정의, 설계 원칙, 아키텍처, 로그 스키마, 로드맵
+```python
+from rubricless import AnthropicClient, LLMInContextEstimator
 
-## 라이선스
+client = AnthropicClient("<model-id>")
+estimator = LLMInContextEstimator(client)   # falls back to KNN on parse errors
+```
 
-미정 (Apache-2.0 검토 중).
+## Log schema
+
+The schema is the project's public contract. Any service that writes these fields can be evaluated.
+
+| Field | Required | Description |
+| --- | --- | --- |
+| `id`, `input`, `output` | yes | the logged interaction |
+| `policy_version` | yes | model and prompt version that produced `output` |
+| `signals` | yes | feedback, e.g. `accepted`, `override` + `corrected_output`, `escalated`, `edit_distance` |
+| `signal_status` | yes | `final`, `pending` (feedback may still arrive) or `none` (settled with no feedback — **not** a success) |
+| `timestamp` | yes | when it happened |
+| `selection_reason` | recommended | why this model served the request (for confounding correction) |
+| `actor_id`, `ui_version` | recommended | who gave feedback, on which screen |
+| `confidence`, `trace` | optional | model confidence; per-step records for agents |
+
+Full specification: [docs/design.md](docs/design.md#4-데이터-계약-로그-스키마-v1).
+
+## Estimators
+
+Estimators are plugins behind one interface:
+
+```python
+class Estimator(Protocol):
+    name: str
+    def predict(self, x: str, y: str, ctx: Sequence[LogRecord], rewards: Sequence[float]) -> float: ...
+```
+
+| Estimator | Status | Notes |
+| --- | --- | --- |
+| `KNNEstimator` | available | offline baseline; similar inputs that got the same output |
+| `LLMInContextEstimator` | available, not yet validated on real APIs | logged examples in context, predicts the new reward |
+| Feedback-derived judge | planned | extracts criteria from edited vs. accepted outputs |
+| PFN-OPE | planned | pretrained amortized OPE estimator |
+
+## Roadmap
+
+| Phase | Scope | Gate to the next phase |
+| --- | --- | --- |
+| **0. Foundation** ✅ | package layout, log schema v1, tests | demo regression test passes |
+| **1. Classification MVP** | PPI calibration, release gate, `rubricless diff`, real API validation | rank agreement τ ≥ 0.6 on one real task |
+| **2. Second task** | signal adapters, generation tasks, feedback-derived judge | a new task plugs in **without engine changes** |
+| **3. Release & extend** | v0.1 on PyPI, public benchmark, agents, PFN-OPE | — |
+
+Open design questions are tracked in [docs/design.md §8](docs/design.md#8-미해결-설계-과제).
+
+## Related work
+
+- [Amortized Off-Policy Evaluation for LLMs (PFN-OPE)](https://arxiv.org/abs/2610.10848)
+- [Off-Policy Evaluation from Logged Human Feedback](https://arxiv.org/abs/2406.10030)
+- [AutoEval Done Right: Using Synthetic Data for Model Evaluation (PPI)](https://arxiv.org/abs/2403.07008)
+- [The Partial Testimony of Logs: Evaluation under Confounded Model Choice](https://arxiv.org/abs/2605.01311)
+
+More in [docs/design.md §7](docs/design.md#7-관련-연구).
+
+## Contributing
+
+The project is at an early stage, and design feedback is as welcome as code. Before a pull request:
+
+- Read [docs/design.md](docs/design.md) — especially the design principles and the judgment order.
+- Keep the core dependency-light (stdlib + pydantic); SDKs go into optional extras.
+- Keep `pytest` green, including `test_demo_regression_gate`.
+- Never commit real production logs. Use synthetic or public data.
+
+## License
+
+To be decided (Apache-2.0 proposed).
