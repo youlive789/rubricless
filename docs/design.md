@@ -1,10 +1,10 @@
-# logjudge 설계 문서
+# rubricless 설계 문서
 
 > 원본: claude.ai의 "Rubric-free eval 오픈소스 설계 문서"(2026-12-18)를 저장소용 마크다운으로 옮긴 것. 이 파일이 기준 문서다.
 
 ## 1. 개요와 문제 정의
 
-logjudge는 사람이 세부 평가 기준(루브릭)을 쓰지 않고, **운영 로그의 피드백 신호**에서 기준을 얻는 LLM 평가 라이브러리다. 후보 모델·프롬프트를 배포 전에 오프라인으로 비교하고, 모든 결과를 버전으로 재현할 수 있게 한다.
+rubricless는 사람이 세부 평가 기준(루브릭)을 쓰지 않고, **운영 로그의 피드백 신호**에서 기준을 얻는 LLM 평가 라이브러리다. 후보 모델·프롬프트를 배포 전에 오프라인으로 비교하고, 모든 결과를 버전으로 재현할 수 있게 한다.
 
 기존 방식의 문제
 
@@ -55,7 +55,7 @@ flowchart TD
 
 ## 4. 데이터 계약: 로그 스키마 v1
 
-구현: `src/logjudge/schema.py` (`logjudge schema`로 JSON Schema 출력)
+구현: `src/rubricless/schema.py` (`rubricless schema`로 JSON Schema 출력)
 
 | 필드 | 필수 | 설명 |
 | --- | --- | --- |
@@ -167,7 +167,7 @@ PFN-OPE 초록만 직접 확인했고 나머지는 검색 요약 기준이다. �
 - [ ] CI (GitHub Actions: pytest, ruff)
 - [ ] **PPI 보정기**: 추정치 + 정답 셋 → 편향 보정 평균과 신뢰구간. 라벨이 적을 때 회귀 기반 대안 검토
 - [ ] **게이트 규칙**: 설정 파일(YAML vs Python 콜백 결정 필요)
-- [ ] **실행 비교 CLI**: `logjudge diff run-A run-B`
+- [ ] **실행 비교 CLI**: `rubricless diff run-A run-B`
 - [ ] 실제 API로 `LLMInContextEstimator` 검증
 - [ ] `SignalAdapter` 규격 + 예제 어댑터 1개
 - [ ] 교란 보정: `selection_reason` 기반 성향 점수 재가중

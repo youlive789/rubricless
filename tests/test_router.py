@@ -1,6 +1,6 @@
 import pytest
 
-from logjudge import INVALID, Candidate, JudgmentRouter, RewardDef, parse_label
+from rubricless import INVALID, Candidate, JudgmentRouter, RewardDef, parse_label
 
 RD = RewardDef({"accepted": 1, "override": -1, "escalated": -2})
 

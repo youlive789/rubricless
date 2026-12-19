@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from logjudge import json_schema
+from rubricless import json_schema
 
 
 def test_valid_records(make_record):

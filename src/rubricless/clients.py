@@ -10,7 +10,7 @@ class LLMClient:
 
 
 class AnthropicClient(LLMClient):
-    """pip install 'logjudge[anthropic]', set ANTHROPIC_API_KEY."""
+    """pip install 'rubricless[anthropic]', set ANTHROPIC_API_KEY."""
 
     def __init__(self, model: str, max_tokens: int = 300):
         import anthropic
@@ -29,7 +29,7 @@ class AnthropicClient(LLMClient):
 
 
 class OpenAIClient(LLMClient):
-    """pip install 'logjudge[openai]', set OPENAI_API_KEY."""
+    """pip install 'rubricless[openai]', set OPENAI_API_KEY."""
 
     def __init__(self, model: str):
         from openai import OpenAI

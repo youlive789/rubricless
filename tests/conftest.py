@@ -2,7 +2,7 @@ from datetime import datetime
 
 import pytest
 
-from logjudge import LogRecord
+from rubricless import LogRecord
 
 
 @pytest.fixture

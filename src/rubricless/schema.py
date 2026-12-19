@@ -1,6 +1,6 @@
 """Log schema v1 — the public data contract.
 
-Any service that writes records in this shape can be evaluated by logjudge.
+Any service that writes records in this shape can be evaluated by rubricless.
 See docs/design.md ("데이터 계약") for the meaning of each field and signal.
 """
 from __future__ import annotations
@@ -69,5 +69,5 @@ class LogRecord(BaseModel):
 
 def json_schema() -> dict:
     schema = LogRecord.model_json_schema()
-    schema["$comment"] = f"logjudge log schema v{SCHEMA_VERSION}"
+    schema["$comment"] = f"rubricless log schema v{SCHEMA_VERSION}"
     return schema

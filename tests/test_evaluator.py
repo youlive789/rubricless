@@ -1,5 +1,5 @@
-from logjudge import Candidate, Evaluator, KNNEstimator, RewardDef, RunRegistry
-from logjudge.demo import REWARD_V1, REWARD_V2, run_demo
+from rubricless import Candidate, Evaluator, KNNEstimator, RewardDef, RunRegistry
+from rubricless.demo import REWARD_V1, REWARD_V2, run_demo
 
 LABELS = ["billing", "account"]
 RD = RewardDef({"accepted": 1, "override": -1})

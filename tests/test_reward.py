@@ -1,4 +1,4 @@
-from logjudge import RewardDef
+from rubricless import RewardDef
 
 
 def test_score_bool_and_numeric():

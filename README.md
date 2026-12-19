@@ -1,4 +1,4 @@
-# logjudge
+# rubricless
 
 **Rubric-free LLM evaluation from production feedback logs.**
 
@@ -10,8 +10,8 @@
 
 ```bash
 pip install -e ".[dev]"
-logjudge demo          # API 키 없이 합성 분류 시나리오 실행
-logjudge schema        # 로그 스키마 v1 (JSON Schema)
+rubricless demo          # API 키 없이 합성 분류 시나리오 실행
+rubricless schema        # 로그 스키마 v1 (JSON Schema)
 pytest
 ```
 
@@ -27,7 +27,7 @@ pytest
 그 뒤 소량 정답 셋으로 평가기를 검증하고, 결과를 `runs/<run_id>.json` 매니페스트로 남깁니다.
 
 ```python
-from logjudge import Candidate, Evaluator, KNNEstimator, RewardDef, RunRegistry
+from rubricless import Candidate, Evaluator, KNNEstimator, RewardDef, RunRegistry
 
 reward = RewardDef({"accepted": 1, "override": -1, "escalated": -2})
 ev = Evaluator(labels=["billing", "technical", "account", "other"],

@@ -1,4 +1,4 @@
-"""logjudge — rubric-free LLM evaluation from production feedback logs."""
+"""rubricless — rubric-free LLM evaluation from production feedback logs."""
 from .calibration import gold_accuracy, rank_agreement
 from .candidate import INVALID, Candidate, parse_label
 from .clients import AnthropicClient, LLMClient, OpenAIClient

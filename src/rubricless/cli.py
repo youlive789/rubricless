@@ -1,4 +1,4 @@
-"""Command line: `logjudge demo`, `logjudge schema`, `logjudge runs`."""
+"""Command line: `rubricless demo`, `rubricless schema`, `rubricless runs`."""
 from __future__ import annotations
 
 import argparse
@@ -9,7 +9,7 @@ from .registry import RunRegistry
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="logjudge")
+    parser = argparse.ArgumentParser(prog="rubricless")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_demo = sub.add_parser("demo", help="run the synthetic classification demo")

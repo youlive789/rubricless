@@ -4,18 +4,18 @@ Guidance for Claude Code working in this repository.
 
 ## What this is
 
-logjudge: rubric-free LLM evaluation. Criteria come from production feedback signals in logs, not hand-written rubrics. Read `docs/design.md` before any design change — it is the source of truth (Korean). Roadmap and open tasks: `docs/design.md` §8–9.
+rubricless: rubric-free LLM evaluation. Criteria come from production feedback signals in logs, not hand-written rubrics. Read `docs/design.md` before any design change — it is the source of truth (Korean). Roadmap and open tasks: `docs/design.md` §8–9.
 
 ## Commands
 
 ```bash
 pip install -e ".[dev]"     # core dep: pydantic only
 pytest                      # pythonpath=src is set in pyproject
-logjudge demo --no-save     # synthetic end-to-end run
-logjudge schema             # JSON Schema of LogRecord v1
+rubricless demo --no-save     # synthetic end-to-end run
+rubricless schema             # JSON Schema of LogRecord v1
 ```
 
-## Architecture (src/logjudge)
+## Architecture (src/rubricless)
 
 - `schema.py` — `LogRecord` v1, the public data contract. Changing it is a versioned change (`SCHEMA_VERSION`).
 - `reward.py` — `RewardDef`: signal weights → scalar reward; `version` is a hash.
