@@ -13,7 +13,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/status-alpha-orange" alt="Status: alpha">
-  <img src="https://img.shields.io/badge/license-TBD-lightgrey" alt="License: TBD">
+  <img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0">
 </p>
 
 <p align="center">
@@ -178,4 +178,4 @@ The project is at an early stage, and design feedback is as welcome as code. Bef
 
 ## License
 
-To be decided (Apache-2.0 proposed).
+[Apache-2.0](LICENSE). The core library and the planned platform use the same license.

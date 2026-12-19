@@ -13,7 +13,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/status-alpha-orange" alt="Status: alpha">
-  <img src="https://img.shields.io/badge/license-TBD-lightgrey" alt="License: TBD">
+  <img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0">
 </p>
 
 <p align="center">
@@ -178,4 +178,4 @@ class Estimator(Protocol):
 
 ## 라이선스
 
-미정 (Apache-2.0 검토 중).
+[Apache-2.0](LICENSE). 코어 라이브러리와 예정된 플랫폼 모두 같은 라이선스를 씁니다.
