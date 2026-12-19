@@ -3,6 +3,9 @@
 1. hard constraint violated      -> failure reward          (kind="constraint")
 2. output matches logged output  -> logged reward as-is      (kind="exact")
 3. a person's correction exists  -> compare with it          (kind="gold")
+     matches gold -> estimator's reward for the gold output (what a correct
+                     output actually earns in the logs, not an assumed maximum)
+     otherwise    -> this record's logged reward (what a wrong output earned here)
 4. otherwise                     -> estimator prediction     (kind="estimated")
 
 `match_fn` decides "matches". Default is string equality (classification);
@@ -54,7 +57,10 @@ class JudgmentRouter:
         if self.match_fn(output, record.output):
             return Judgment(record.id, output, rd.score(record.signals), "exact")
         if record.gold is not None:
-            ok = self.match_fn(output, record.gold)
-            return Judgment(record.id, output, rd.success if ok else rd.failure, "gold")
+            if self.match_fn(output, record.gold):
+                reward = self.estimator.predict(record.input, record.gold, ctx, ctx_rewards)
+            else:
+                reward = rd.score(record.signals)
+            return Judgment(record.id, output, reward, "gold")
         reward = self.estimator.predict(record.input, output, ctx, ctx_rewards)
         return Judgment(record.id, output, reward, "estimated")

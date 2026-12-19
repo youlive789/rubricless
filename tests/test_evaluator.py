@@ -1,5 +1,7 @@
+import pytest
+
 from rubricless import Candidate, Evaluator, KNNEstimator, RewardDef, RunRegistry
-from rubricless.demo import REWARD_V1, REWARD_V2, run_demo
+from rubricless.demo import LABELS as DEMO_LABELS, REWARD_V1, REWARD_V2, Scenario, run_demo
 
 LABELS = ["billing", "account"]
 RD = RewardDef({"accepted": 1, "override": -1})
@@ -47,6 +49,18 @@ def test_prediction_cache_avoids_repeat_calls(make_record):
     assert len(calls) == n
 
 
+def test_run_id_ignores_results_and_registry_refuses_drift(tmp_path, make_record):
+    reg = RunRegistry(tmp_path)
+    m = Evaluator(LABELS, KNNEstimator()).run(
+        [Candidate("c", predict_fn=lambda x: "account")], _logs(make_record), RD, n_sample=4)
+    reg.save(m)
+    reg.save(m)  # same inputs, same results: fine
+    drifted = {**m, "results": {"c": {**m["results"]["c"], "value": 9.0}}}
+    assert drifted["run_id"] == m["run_id"]
+    with pytest.raises(ValueError, match="different results"):
+        reg.save(drifted)
+
+
 def test_registry_roundtrip(tmp_path, make_record):
     reg = RunRegistry(tmp_path)
     m = Evaluator(LABELS, KNNEstimator(), registry=reg).run(
@@ -68,3 +82,15 @@ def test_demo_regression_gate():
     assert m1["reward_def"]["version"] == REWARD_V1.version
     assert m2["reward_def"]["version"] == REWARD_V2.version
     assert m1["estimator"] == m2["estimator"]
+
+
+def test_aa_same_quality_candidate_is_not_better_than_logged_policy():
+    """A/A guard: a candidate exactly as accurate as production must not look
+    better. Before the gold/KNN fixes it scored about +0.17 over production."""
+    sc = Scenario()
+    aa = [Candidate(f"aa{i}", predict_fn=sc.model(f"aa{i}", 0.75)) for i in range(8)]
+    for rw in (REWARD_V1, REWARD_V2):
+        r = Evaluator(DEMO_LABELS, KNNEstimator(k=15)).run(aa, sc.logs, rw, n_sample=400)["results"]
+        assert not [n for n, v in r.items() if v["delta_ci95"][0] > 0]  # gate would pass none
+        # ponytail: residual estimator bias +0.02~0.04 remains; PPI (phase 1) must bring it to ~0
+        assert sum(v["delta"] for v in r.values()) / len(r) < 0.07

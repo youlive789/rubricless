@@ -10,7 +10,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"  # 1.1: optional propensity
 
 SignalStatus = Literal["final", "pending", "none"]
 """
@@ -47,6 +47,9 @@ class LogRecord(BaseModel):
     selection_reason: Optional[str] = None
     actor_id: Optional[str] = None
     ui_version: Optional[str] = None
+    # Probability that the logging policy produced this output. Needed for
+    # confounding correction; a single deterministic policy has no overlap.
+    propensity: Optional[float] = Field(default=None, gt=0, le=1)
     confidence: Optional[float] = None
     trace: Optional[list[dict[str, Any]]] = None
 

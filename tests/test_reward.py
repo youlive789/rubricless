@@ -10,10 +10,10 @@ def test_score_bool_and_numeric():
     assert rd.score({}) == 0
 
 
-def test_success_and_failure():
-    rd = RewardDef({"accepted": 1, "override": -1})
-    assert rd.success == 1
+def test_failure_and_explicit_none_weight():
+    rd = RewardDef({"accepted": 1, "override": -1, "none": -0.5})
     assert rd.failure == -1
+    assert rd.score({}) == -0.5
 
 
 def test_version_tracks_weights_not_note():
