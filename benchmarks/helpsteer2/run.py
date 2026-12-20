@@ -7,6 +7,7 @@ answer pairs given no criteria, written criteria, or criteria extracted from 20 
     python benchmarks/helpsteer2/run.py --limit 3     # minutes, checks the pipeline
     python benchmarks/helpsteer2/run.py               # ~1.5 h on a small GPU; resumable
     python benchmarks/helpsteer2/run.py --round 2     # fixed extraction, on unused pairs
+    python benchmarks/helpsteer2/run.py --round 3     # two opposed companies (plan, section 11)
 
 Data: nvidia/HelpSteer2 (CC-BY-4.0), downloaded on first run into data/ (not committed).
 """
@@ -69,6 +70,23 @@ COMPANIES = {  # hidden utility, one-line rubric, full rubric
         "The most important criterion is format: prefer the answer written in plain prose over one "
         "that uses a bulleted or numbered list (three or more items). Accept the list only if it is "
         "much more helpful. If both or neither use lists, prefer the more helpful one."),
+}
+
+OPPOSED = {  # round 3: judged on pairs where these two choose differently
+    "simple": (
+        lambda r: r["helpfulness"] - 2 * r["complexity"],
+        "A helpful answer in plain words.",
+        "The most important criterion is simplicity: prefer the answer written in basic language that "
+        "anyone can understand, without expert knowledge. Simplicity counts twice as much as "
+        "helpfulness. Prefer the more complex answer only if it is much more helpful. If both are "
+        "equally simple, prefer the more helpful one."),
+    "expert": (
+        lambda r: r["helpfulness"] + 2 * r["complexity"],
+        "An answer with expert-level depth.",
+        "The most important criterion is depth: prefer the answer that shows more domain expertise and "
+        "uses more sophisticated language. Depth counts twice as much as helpfulness. Prefer the "
+        "simpler answer only if it is much more helpful. If both are equally deep, prefer the more "
+        "helpful one."),
 }
 
 
@@ -156,13 +174,25 @@ def features(r: dict) -> list[float]:
     return [math.log(len(ws) + 1), math.log(n_list(r["response"]) + 1), fmean(map(len, ws or [""]))]
 
 
-def train_simple(choices):
+def style(r: dict) -> list[float]:
+    """Round 3: everyday text statistics, fixed before the run and the same for every company."""
+    t = r["response"]
+    ws = t.split() or [""]
+    sentences = max(len(re.findall(r"[.!?](?:\s|$)", t)), 1)
+    return [math.log(len(ws)), math.log(n_list(t) + 1), fmean(map(len, ws)), math.log(len(ws) / sentences),
+            len({w.lower() for w in ws}) / len(ws), math.log(t.count("\n\n") + 1),
+            sum(ch.isdigit() for ch in t) / max(len(t), 1), t.count(",") / len(ws),
+            float("```" in t), math.log(t.count("?") + 1)]
+
+
+def train_simple(choices, features=features):
     """Ridge logistic regression on feature differences. No LLM: the bar an LLM must clear."""
     diff = lambda p: [x - y for x, y in zip(features(p[0]), features(p[1]))]
+    k = len(diff(choices[0]))
     xs = [diff(c) for c in choices]
-    scale = [math.sqrt(fmean(x[j] ** 2 for x in xs)) or 1.0 for j in range(3)]
+    scale = [math.sqrt(fmean(x[j] ** 2 for x in xs)) or 1.0 for j in range(k)]
     xs = [[v / s for v, s in zip(x, scale)] for x in xs]
-    w = [0.0] * 3
+    w = [0.0] * k
     for _ in range(2000):
         p = [1 / (1 + math.exp(sum(a * b for a, b in zip(w, x)))) for x in xs]  # P(wrong)
         w = [wj + 0.1 * (fmean(pi * x[j] for pi, x in zip(p, xs)) - 0.05 * wj) for j, wj in enumerate(w)]
@@ -174,12 +204,50 @@ def boot(diffs: list[float], rng: random.Random, n: int = 2000) -> tuple[float, 
     return fmean(diffs), means[int(0.025 * n)], means[int(0.975 * n) - 1]
 
 
+def opposed_round(model: Model, pool, test, n: int) -> None:
+    """Both companies judge the same pairs and want opposite answers, so anything that treats them
+    alike (no criteria, "shorter is better") scores exactly 50%."""
+    (u, _, _), (v, _, _) = OPPOSED.values()
+    opposed = lambda ps: [p for p in ps if sign(u, p) * sign(v, p) < 0]
+    picked, ps = opposed(pool)[:N_CHOICES], opposed(test)[:n]
+    choices = {c: [p if sign(w, p) > 0 else p[::-1] for p in picked] for c, (w, _, _) in OPPOSED.items()}
+    extracted = {c: extract_verified(model, choices[c]) for c in OPPOSED}
+    for c, text in extracted.items():
+        print(f"--- criteria extracted from {len(picked)} choices, {c}:\n{text}\n", flush=True)
+    with_text = lambda t: JUDGE.format(criteria=f"\n\nCriteria:\n{t}\n")
+    scores = {}  # arm -> company -> one score per pair
+    for c, (w, line, full) in OPPOSED.items():
+        other = next(o for o in OPPOSED if o != c)
+        for arm, system in {"generic": JUDGE.format(criteria=""), "one-line": with_text(line),
+                            "full": with_text(full), "extracted": with_text(extracted[c]),
+                            "other's": with_text(extracted[other])}.items():
+            s = scores.setdefault(arm, {})[c] = [judge(model, system, p, sign(w, p)) for p in ps]
+            print(f"{c} {arm}: {fmean(s):.3f}  order ties {s.count(0.5)}/{len(s)}", flush=True)
+        for arm, rule in {"rule:style": train_simple(choices[c], style),
+                          "rule:shorter": lambda p: words(p[1]["response"]) - words(p[0]["response"])}.items():
+            scores.setdefault(arm, {})[c] = [0.5 if (d := rule(p)) == 0 else float((d > 0) == (sign(w, p) > 0))
+                                             for p in ps]
+    # One value per pair: the two companies' scores on a pair mirror each other, so they are not
+    # independent and must be resampled together.
+    both = {arm: [fmean(t) for t in zip(*s.values())] for arm, s in scores.items()}
+    assert all(abs(fmean(both[a]) - 0.5) < 1e-9 for a in ("generic", "rule:shorter")), "companies not opposed"
+    print(f"\n{'accuracy':<14}" + "".join(f"{c:>10}" for c in OPPOSED) + f"{'both':>10}   ({len(ps)} pairs)")
+    for arm, s in scores.items():
+        print(f"{arm:<14}" + "".join(f"{fmean(s[c]):>10.3f}" for c in OPPOSED) + f"{fmean(both[arm]):>10.3f}")
+    rng = random.Random(0)
+    print("\ndifference (percentage points) [95% CI]")
+    for x, y in (("full", "generic"), ("extracted", "generic"), ("extracted", "other's"),
+                 ("extracted", "rule:style"), ("extracted", "one-line"), ("extracted", "full")):
+        d, lo, hi = boot([100 * (p - q) for p, q in zip(both[x], both[y])], rng)
+        print(f"  {x:>10} - {y:<11}{d:>+7.1f}  [{lo:+.1f}, {hi:+.1f}]")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="qwen3:4b-instruct")
     ap.add_argument("--opposite", type=int, default=60)
     ap.add_argument("--random", type=int, default=40)
-    ap.add_argument("--round", type=int, choices=(1, 2), default=1)
+    ap.add_argument("--round", type=int, choices=(1, 2, 3), default=1)
     ap.add_argument("--limit", type=int, help="use only this many pairs per set")
     a = ap.parse_args()
     out = HERE / "out"
@@ -198,10 +266,12 @@ def main() -> None:
         rest = [p for p in test if sign(u, p) and p not in opposite][: a.random]
         return {"opposite": opposite[: a.limit], "random": rest[: a.limit]}
 
-    if a.round == 2:  # the fix is judged on pairs round 1 never touched
+    for _ in range(a.round - 1):  # each round is judged on pairs no earlier round touched
         seen = {p[0]["prompt"] for u, _, _ in COMPANIES.values()
                 for ps in evaluation_sets(u, test).values() for p in ps}
         test = [p for p in test if p[0]["prompt"] not in seen]
+    if a.round == 3:
+        return opposed_round(model, pool, test, a.limit or 200)
 
     choices, sets = {}, {}
     for name, (u, _, _) in COMPANIES.items():
