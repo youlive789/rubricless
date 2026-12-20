@@ -55,16 +55,18 @@ class OllamaClient(LLMClient):
     """
 
     def __init__(self, model: str, host: str = "http://127.0.0.1:11434",
-                 think: bool = False, timeout: float = 300):
+                 think: bool = False, timeout: float = 300, num_ctx: int | None = None):
         self.model, self.host, self.think, self.timeout = model, host.rstrip("/"), think, timeout
-        self.name = f"ollama:{model}:think={think}"
+        self.num_ctx = num_ctx  # Ollama silently cuts prompts longer than its context
+        self.name = f"ollama:{model}:think={think}" + (f":ctx{num_ctx}" if num_ctx else "")
 
     def complete(self, system: str, user: str) -> str:
         import json
         import urllib.request
 
         body = {"model": self.model, "stream": False, "think": self.think,
-                "options": {"temperature": 0, "seed": 0},
+                "options": {"temperature": 0, "seed": 0,
+                            **({"num_ctx": self.num_ctx} if self.num_ctx else {})},
                 "messages": [{"role": "system", "content": system},
                              {"role": "user", "content": user}]}
         req = urllib.request.Request(f"{self.host}/api/chat", data=json.dumps(body).encode(),
