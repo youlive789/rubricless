@@ -83,6 +83,10 @@ def expected_reward(rw, correct: bool) -> float:
             + P_ESCALATE * rw.score({"escalated": True}) + p_silent * rw.score({}))
 
 
+def make_candidate(name: str, model: str, prompt: str) -> Candidate:
+    return Candidate(name, system_prompt=prompt, client=OllamaClient(model))
+
+
 def warm(ev: Evaluator, cand: Candidate, texts: list[str]) -> None:
     """Fill the prediction cache with progress and periodic saves, so a crash loses little."""
     t0 = time.time()
@@ -117,9 +121,8 @@ def main() -> None:
 
     ev = Evaluator(labels, KNNEstimator(k=15), cache_path=str(out / "pred_cache.json"),
                    registry=RunRegistry(out / "runs"))
-    mk = lambda name, model, prompt: Candidate(name, system_prompt=prompt, client=OllamaClient(model))
-    prod = mk(*LOGGING_POLICY)
-    cands = [mk(*c) for c in CANDIDATES]
+    prod = make_candidate(*LOGGING_POLICY)
+    cands = [make_candidate(*c) for c in CANDIDATES]
 
     print(f"logging policy on {a.n_logs} logs")
     warm(ev, prod, [x for x, _ in log_rows])

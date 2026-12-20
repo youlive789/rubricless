@@ -1,9 +1,9 @@
-"""Offline baseline: weighted mean reward of similar inputs where the reward of `y` is known.
+"""Offline baseline: weighted mean reward of the nearest inputs that logged the same output.
 
-A neighbour tells us what `y` earns when it logged `y` itself, or when a person
-corrected it to something other than `y` (then `y` is wrong there and earned what
-the wrong logged output earned). Without the second case, wrong outputs only
-find neighbours where they were right and get optimistic rewards.
+Known bias: differences between right and wrong outputs come out too small. Do not
+patch it here with rules tuned on one dataset (v2 counted neighbours corrected to
+another label as evidence against `y`; with 77 labels that marked right answers
+wrong). PPI in calibration.py corrects it with gold labels.
 """
 from __future__ import annotations
 
@@ -17,20 +17,19 @@ from ..utils import jaccard, tokens
 class KNNEstimator:
     def __init__(self, k: int = 15):
         self.k = k
-        self.name = f"knn-v2-k{k}"
+        self.name = f"knn-v3-k{k}"
 
     def predict(self, x: str, y: str,
                 ctx: Sequence[LogRecord], rewards: Sequence[float]) -> float:
         if not rewards:
             raise ValueError("KNNEstimator needs at least one context record")
         tx = tokens(x)
-        # Nearest inputs first, then keep those that say something about `y`.
+        # Nearest inputs first, then keep those that logged `y`.
         # Filtering first would reach far-away inputs where `y` happened to be right.
         # ponytail: full scan per call, O(n_sample * n_logs); index tokens if logs get large
         near = sorted(((jaccard(tx, tokens(r.input)), r, rw) for r, rw in zip(ctx, rewards)),
                       key=lambda t: t[0], reverse=True)[: self.k]
-        same = [(s, rw) for s, r, rw in near
-                if r.output == y or (r.gold is not None and r.gold != y)]
+        same = [(s, rw) for s, r, rw in near if r.output == y]
         if same:
             wsum = sum(s for s, _ in same)
             if wsum > 0:

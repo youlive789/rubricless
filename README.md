@@ -49,7 +49,7 @@ For every candidate output, the judgment router assigns a reward in a fixed orde
 | 3. Gold | a person corrected the logged output | correct: what the correct output earns in the logs; wrong: what the logged wrong output earned |
 | 4. Estimate | anything else | predicted by a pluggable estimator |
 
-Only step 4 needs a model, and only on the slice where candidates disagree with production. Each candidate is compared with production as a paired difference on the same records (`delta_ci95`), and an A/A test checks that a candidate as good as production does not look better. A small gold set then checks whether the estimator ranks candidates correctly. Every run is saved as a manifest whose `run_id` is a hash of all its inputs (log contents, reward definition, estimator, constraints, candidates, sampling, code version); results are not hashed, and the registry refuses to save different results under the same `run_id`.
+Only step 4 needs a model, and only on the slice where candidates disagree with production. Each candidate is compared with production as a paired difference on the same records (`delta_ci95`), and an A/A test checks that a candidate as good as production does not look better. That raw difference carries estimator bias, so pass `gold_labels` (correct outputs for a random draw of logged records) to get the bias-corrected `ppi` delta, whose interval includes estimator error; release decisions should use only this one. A small gold set also checks whether the estimator ranks candidates correctly. Every run is saved as a manifest whose `run_id` is a hash of all its inputs (log contents, reward definition, estimator, constraints, candidates, sampling, code version); results are not hashed, and the registry refuses to save different results under the same `run_id`.
 
 The only things a person defines are **a few signal weights** and **a minimal set of hard constraints**.
 
@@ -95,7 +95,8 @@ candidates = [
 
 ev = Evaluator(labels=["billing", "technical", "account", "other"],
                estimator=KNNEstimator(), registry=RunRegistry("runs"))
-manifest = ev.run(candidates, logs, reward, n_sample=400, gold_set=gold_set)
+manifest = ev.run(candidates, logs, reward, n_sample=400, gold_set=gold_set,
+                  gold_labels={"t-2": "account"})   # random draw of logs; 10+ right and 10+ wrong
 print(format_report(manifest))
 ```
 
@@ -142,7 +143,7 @@ class Estimator(Protocol):
 
 | Estimator | Status | Notes |
 | --- | --- | --- |
-| `KNNEstimator` | available | offline baseline; nearest inputs that logged the same output or were corrected away from it |
+| `KNNEstimator` | available | offline baseline; nearest inputs that logged the same output. Biased on its own; use with PPI |
 | `LLMInContextEstimator` | available, not yet validated on real APIs | logged examples in context, predicts the new reward |
 | Feedback-derived judge | planned | extracts criteria from edited vs. accepted outputs |
 | PFN-OPE | planned | pretrained amortized OPE estimator |

@@ -1,3 +1,5 @@
+import random
+
 import pytest
 
 from rubricless import Candidate, Evaluator, KNNEstimator, RewardDef, RunRegistry
@@ -85,12 +87,24 @@ def test_demo_regression_gate():
 
 
 def test_aa_same_quality_candidate_is_not_better_than_logged_policy():
-    """A/A guard: a candidate exactly as accurate as production must not look
-    better. Before the gold/KNN fixes it scored about +0.17 over production."""
+    """A/A guard: a candidate exactly as accurate as production must not look better.
+
+    Checked on the PPI delta, which is what the gate uses. The raw delta is biased by
+    the estimator (about +0.09 here) and must never decide a release on its own."""
     sc = Scenario()
     aa = [Candidate(f"aa{i}", predict_fn=sc.model(f"aa{i}", 0.75)) for i in range(8)]
+    gold = {r.id: sc.truth[r.input] for r in random.Random(5).sample(sc.logs, 150)}
     for rw in (REWARD_V1, REWARD_V2):
-        r = Evaluator(DEMO_LABELS, KNNEstimator(k=15)).run(aa, sc.logs, rw, n_sample=400)["results"]
-        assert not [n for n, v in r.items() if v["delta_ci95"][0] > 0]  # gate would pass none
-        # ponytail: residual estimator bias +0.02~0.04 remains; PPI (phase 1) must bring it to ~0
-        assert sum(v["delta"] for v in r.values()) / len(r) < 0.07
+        r = Evaluator(DEMO_LABELS, KNNEstimator(k=15)).run(
+            aa, sc.logs, rw, n_sample=400, gold_labels=gold)["results"]
+        assert not [n for n, v in r.items() if v["ppi"]["ci95"][0] > 0]  # gate would pass none
+        assert abs(sum(v["ppi"]["delta"] for v in r.values()) / len(r)) < 0.05
+
+
+def test_gold_labels_are_inputs_and_must_be_settled_logs(make_record):
+    run = lambda **kw: Evaluator(LABELS, KNNEstimator()).run(
+        [Candidate("c", predict_fn=lambda x: "billing")], _logs(make_record), RD, n_sample=2, **kw)
+    with pytest.raises(ValueError, match="not settled logs"):
+        run(gold_labels={"r4": "account"})  # r4 is pending
+    with pytest.raises(ValueError, match="at least 10 labeled"):
+        run(gold_labels={"r0": "billing"})

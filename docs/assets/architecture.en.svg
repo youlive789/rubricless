@@ -26,7 +26,7 @@
 <path d="M300 432H348" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
 <rect x="350" y="400" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="480.0" y="429.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">Gold set</text><text x="480.0" y="449.0" text-anchor="middle" font-size="12.5" fill="#6B7280">small, kept fresh</text>
 <path d="M610 432H658" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
-<rect x="660" y="400" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="790.0" y="429.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">Calibration</text><text x="790.0" y="449.0" text-anchor="middle" font-size="12.5" fill="#6B7280">rank agreement · PPI (planned)</text>
+<rect x="660" y="400" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="790.0" y="429.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">Calibration</text><text x="790.0" y="449.0" text-anchor="middle" font-size="12.5" fill="#6B7280">rank agreement · PPI</text>
 <path d="M790 464V494" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
 <rect x="660" y="496" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5" stroke-dasharray="6 5"/><text x="790.0" y="525.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">Release gate</text><text x="790.0" y="545.0" text-anchor="middle" font-size="12.5" fill="#6B7280">pass · hold · more labels</text>
 <path d="M660 528H612" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
