@@ -8,6 +8,7 @@ answer pairs given no criteria, written criteria, or criteria extracted from 20 
     python benchmarks/helpsteer2/run.py               # ~1.5 h on a small GPU; resumable
     python benchmarks/helpsteer2/run.py --round 2     # fixed extraction, on unused pairs
     python benchmarks/helpsteer2/run.py --round 3     # two opposed companies (plan, section 11)
+    python benchmarks/helpsteer2/run.py --round 4     # round 3 with topic-free criteria (section 12)
 
 Data: nvidia/HelpSteer2 (CC-BY-4.0), downloaded on first run into data/ (not committed).
 """
@@ -46,7 +47,12 @@ GUESS = ("A person at a company compared two answers and chose the one that suit
          "Write exactly 2 different possible reasons, one per line. State each as a general criterion "
          "that can be checked on any two answers, whatever the topic. No numbering, no explanation.")
 CHECK = "You compare two answers to the same request by a single criterion:\n{c}\nReply with A or B only."
+GENERAL = ("A reason why one answer was preferred over another may mention the topic of one specific request. "
+           "Rewrite it as one short general criterion about how an answer is written, usable for any two "
+           "answers to any request. Start with \"Prefer the answer that\". Remove every topic, name and "
+           "example. If nothing general remains, reply NONE. Output only the criterion.")
 N_KEEP = 3
+N_CHECK = 50        # round 4: choices used to verify the criteria
 
 
 def n_list(text: str) -> int:
@@ -153,16 +159,21 @@ def extract(model: Model, choices) -> str:
     return model(MERGE, "\n\n".join(f"Note {i}:\n{n}" for i, n in enumerate(notes, 1)))
 
 
-def extract_verified(model: Model, choices) -> str:
-    """Round 2: guess reasons pair by pair, then keep those that best reproduce the choices."""
+def extract_verified(model: Model, choices, check=None) -> str:
+    """Round 2: guess reasons pair by pair, then keep those that best reproduce the choices.
+
+    Round 4 passes `check`: guesses are first made topic-free, then verified on these choices.
+    """
     guesses = []
     for c in choices:
         for line in model(GUESS, show([c])).splitlines():
             line = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip()
             if line and line not in guesses:
                 guesses.append(line)
+    if check:
+        guesses = [g for g in dict.fromkeys(model(GENERAL, g) for g in guesses) if not g.startswith("NONE")]
     print(f"  checking {len(guesses)} candidate criteria", flush=True)
-    ranked = sorted(((fmean(judge(model, CHECK.format(c=g), p, 1) for p in choices), g)
+    ranked = sorted(((fmean(judge(model, CHECK.format(c=g), p, 1) for p in check or choices), g)
                      for g in guesses), key=lambda t: -t[0])
     for acc, g in ranked:
         print(f"    {acc:.2f} {g}", flush=True)
@@ -204,23 +215,29 @@ def boot(diffs: list[float], rng: random.Random, n: int = 2000) -> tuple[float, 
     return fmean(diffs), means[int(0.025 * n)], means[int(0.975 * n) - 1]
 
 
-def opposed_round(model: Model, pool, test, n: int) -> None:
+def opposed_round(model: Model, pool, test, n: int, general: bool) -> None:
     """Both companies judge the same pairs and want opposite answers, so anything that treats them
     alike (no criteria, "shorter is better") scores exactly 50%."""
     (u, _, _), (v, _, _) = OPPOSED.values()
     opposed = lambda ps: [p for p in ps if sign(u, p) * sign(v, p) < 0]
-    picked, ps = opposed(pool)[:N_CHOICES], opposed(test)[:n]
+    picked, ps = opposed(pool)[:N_CHECK if general else N_CHOICES], opposed(test)[:n]
+    if general and len(picked) < N_CHECK:
+        raise SystemExit(f"only {len(picked)} opposed choices in the pool")
     choices = {c: [p if sign(w, p) > 0 else p[::-1] for p in picked] for c, (w, _, _) in OPPOSED.items()}
-    extracted = {c: extract_verified(model, choices[c]) for c in OPPOSED}
+    first = {c: extract_verified(model, choices[c][:N_CHOICES]) for c in OPPOSED}  # round 3, cached
+    extracted = {c: extract_verified(model, choices[c][:N_CHOICES], choices[c]) for c in OPPOSED} if general else first
     for c, text in extracted.items():
         print(f"--- criteria extracted from {len(picked)} choices, {c}:\n{text}\n", flush=True)
     with_text = lambda t: JUDGE.format(criteria=f"\n\nCriteria:\n{t}\n")
     scores = {}  # arm -> company -> one score per pair
     for c, (w, line, full) in OPPOSED.items():
         other = next(o for o in OPPOSED if o != c)
-        for arm, system in {"generic": JUDGE.format(criteria=""), "one-line": with_text(line),
-                            "full": with_text(full), "extracted": with_text(extracted[c]),
-                            "other's": with_text(extracted[other])}.items():
+        arms = {"generic": JUDGE.format(criteria=""), "one-line": with_text(line),
+                "full": with_text(full), "extracted": with_text(extracted[c]),
+                "other's": with_text(extracted[other])}
+        if general:
+            arms["round 3"] = with_text(first[c])
+        for arm, system in arms.items():
             s = scores.setdefault(arm, {})[c] = [judge(model, system, p, sign(w, p)) for p in ps]
             print(f"{c} {arm}: {fmean(s):.3f}  order ties {s.count(0.5)}/{len(s)}", flush=True)
         for arm, rule in {"rule:style": train_simple(choices[c], style),
@@ -237,7 +254,10 @@ def opposed_round(model: Model, pool, test, n: int) -> None:
     rng = random.Random(0)
     print("\ndifference (percentage points) [95% CI]")
     for x, y in (("full", "generic"), ("extracted", "generic"), ("extracted", "other's"),
-                 ("extracted", "rule:style"), ("extracted", "one-line"), ("extracted", "full")):
+                 ("extracted", "rule:style"), ("extracted", "one-line"), ("extracted", "full"),
+                 ("extracted", "round 3")):
+        if y not in both:
+            continue
         d, lo, hi = boot([100 * (p - q) for p, q in zip(both[x], both[y])], rng)
         print(f"  {x:>10} - {y:<11}{d:>+7.1f}  [{lo:+.1f}, {hi:+.1f}]")
 
@@ -247,7 +267,7 @@ def main() -> None:
     ap.add_argument("--model", default="qwen3:4b-instruct")
     ap.add_argument("--opposite", type=int, default=60)
     ap.add_argument("--random", type=int, default=40)
-    ap.add_argument("--round", type=int, choices=(1, 2, 3), default=1)
+    ap.add_argument("--round", type=int, choices=(1, 2, 3, 4), default=1)
     ap.add_argument("--limit", type=int, help="use only this many pairs per set")
     a = ap.parse_args()
     out = HERE / "out"
@@ -266,12 +286,12 @@ def main() -> None:
         rest = [p for p in test if sign(u, p) and p not in opposite][: a.random]
         return {"opposite": opposite[: a.limit], "random": rest[: a.limit]}
 
-    for _ in range(a.round - 1):  # each round is judged on pairs no earlier round touched
+    for _ in range(min(a.round, 3) - 1):  # on pairs no earlier round touched; 4 reuses the pairs of 3
         seen = {p[0]["prompt"] for u, _, _ in COMPANIES.values()
                 for ps in evaluation_sets(u, test).values() for p in ps}
         test = [p for p in test if p[0]["prompt"] not in seen]
-    if a.round == 3:
-        return opposed_round(model, pool, test, a.limit or 200)
+    if a.round >= 3:
+        return opposed_round(model, pool, test, a.limit or 200, general=a.round == 4)
 
     choices, sets = {}, {}
     for name, (u, _, _) in COMPANIES.items():
