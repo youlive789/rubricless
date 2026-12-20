@@ -41,12 +41,16 @@ class Candidate:
 
 
 def parse_label(raw: str, labels: list[str]) -> str:
-    """Map a raw model reply to one of the labels, or INVALID."""
-    s = raw.strip().lower()
-    for lab in labels:
-        if s == lab.lower():
-            return lab
-    for lab in labels:
-        if re.search(rf"\b{re.escape(lab.lower())}\b", s):
-            return lab
-    return INVALID
+    """Map a raw model reply to one of the labels, or INVALID.
+
+    A reply naming several different labels is INVALID: guessing one would turn a
+    format error into a plausible wrong answer. <think> blocks are ignored.
+    """
+    s = re.sub(r"<think>.*?(</think>|$)", "", raw, flags=re.S).strip().lower()
+    by_lower = {lab.lower(): lab for lab in labels}
+    if s in by_lower:
+        return by_lower[s]
+    # longest first, so a label contained in a longer one does not match inside it
+    alternatives = "|".join(re.escape(l) for l in sorted(by_lower, key=len, reverse=True))
+    found = set(re.findall(rf"(?<!\w)(?:{alternatives})(?!\w)", s))
+    return by_lower[found.pop()] if len(found) == 1 else INVALID

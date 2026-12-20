@@ -45,3 +45,29 @@ class OpenAIClient(LLMClient):
                       {"role": "user", "content": user}],
         )
         return resp.choices[0].message.content
+
+
+class OllamaClient(LLMClient):
+    """Local models through Ollama's HTTP API. Stdlib only; no SDK needed.
+
+    The host is 127.0.0.1, not localhost: on Windows localhost tries IPv6 first and
+    loses about 2 s per call.
+    """
+
+    def __init__(self, model: str, host: str = "http://127.0.0.1:11434",
+                 think: bool = False, timeout: float = 300):
+        self.model, self.host, self.think, self.timeout = model, host.rstrip("/"), think, timeout
+        self.name = f"ollama:{model}:think={think}"
+
+    def complete(self, system: str, user: str) -> str:
+        import json
+        import urllib.request
+
+        body = {"model": self.model, "stream": False, "think": self.think,
+                "options": {"temperature": 0, "seed": 0},
+                "messages": [{"role": "system", "content": system},
+                             {"role": "user", "content": user}]}
+        req = urllib.request.Request(f"{self.host}/api/chat", data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            return json.loads(resp.read())["message"]["content"]
