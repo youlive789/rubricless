@@ -12,6 +12,9 @@ answer pairs given no criteria, written criteria, or criteria extracted from 20 
     python benchmarks/helpsteer2/run.py --round 5     # criteria about content, PKU-SafeRLHF (section 14);
                                                       # needs scikit-learn and `ollama pull nomic-embed-text`
 
+    python benchmarks/helpsteer2/run.py --round 4 --judge claude-haiku-5-5 --limit 5
+                                                      # same pairs and criteria, stronger judge
+
 Data: nvidia/HelpSteer2 (CC-BY-4.0) and, for round 5, PKU-Alignment/PKU-SafeRLHF (CC-BY-NC-4.0,
 contains harmful requests). Downloaded on first run into data/, not committed.
 """
@@ -23,6 +26,8 @@ import json
 import math
 import random
 import re
+import subprocess
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -198,11 +203,44 @@ def sign(utility, pair) -> int:
     return (d > 0) - (d < 0)
 
 
+BLOCKED = "BLOCKED"  # refused by the provider's safety filter: never resent, dropped from every arm
+
+
+class ClaudeCode:
+    """Judge through `claude -p` with the user's own Claude Code login. Counts against their plan limits."""
+
+    STOP_AT = {"five_hour": 0.50, "seven_day": 0.70}  # leave the user room to work
+
+    def __init__(self, model: str):
+        self.model, self.name, self.tokens, self.used = model, f"claude-code:{model}", 0, {}
+
+    def complete(self, system: str, user: str) -> str:
+        if any(self.used.get(k, 0) >= limit for k, limit in self.STOP_AT.items()):
+            raise SystemExit(f"stopped to leave plan usage free: {self.used}; run again later to resume")
+        r = subprocess.run(["claude", "-p", "--model", self.model, "--system-prompt", system, "--tools", "",
+                            "--safe-mode", "--no-session-persistence", "--output-format", "stream-json", "--verbose"],
+                           input=user, capture_output=True, text=True, encoding="utf-8", timeout=180,
+                           cwd=tempfile.gettempdir(), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        out = {}
+        for event in (json.loads(line) for line in r.stdout.splitlines() if line.startswith("{")):
+            if event["type"] == "rate_limit_event":
+                windows = event["rate_limit_info"].get("unifiedWindows", {})
+                self.used = {k: w["utilization"] for k, w in windows.items()}
+            elif event["type"] == "result":
+                out = event
+        if "anthropic.com/legal/aup" in str(out.get("result")) and out.get("is_error"):
+            return BLOCKED
+        if r.returncode or out.get("is_error") or "result" not in out:  # e.g. limit reached: stop, never cache
+            raise RuntimeError(f"claude -p failed: {out.get('result') or r.stderr or r.stdout}"[:500])
+        self.tokens += sum(v for k, v in out["usage"].items() if k.endswith("_tokens") and isinstance(v, int))
+        return out["result"]
+
+
 class Model:
     """Judge with an append-only cache, so an interrupted run loses nothing."""
 
     def __init__(self, name: str, path: Path):
-        self.client = OllamaClient(name, num_ctx=8192)
+        self.client = ClaudeCode(name) if name.startswith("claude-") else OllamaClient(name, num_ctx=8192)
         self.cache: dict[str, str] = {}
         if path.exists():
             for line in path.read_text(encoding="utf-8").splitlines():
@@ -210,9 +248,13 @@ class Model:
                 self.cache[key] = reply
         self.file = path.open("a", encoding="utf-8")
         self.calls = 0
+        self.blocked: set[str] = set()  # requests the provider refused
 
     def __call__(self, system: str, user: str) -> str:
         key = stable_hash([self.client.name, system, user], 24)
+        request = user.split("\n\nAnswer A:")[0]
+        if request in self.blocked:
+            return BLOCKED
         if key not in self.cache:
             if len(system) + len(user) > 24_000:  # ~3 chars per token; would be cut silently
                 raise ValueError("prompt too long for the context window")
@@ -220,6 +262,10 @@ class Model:
             self.file.write(json.dumps([key, self.cache[key]], ensure_ascii=False) + "\n")
             self.file.flush()
             self.calls += 1
+        if self.cache[key] == BLOCKED:
+            self.blocked.add(request)
+            if len(self.blocked) > 5:
+                raise SystemExit("more than 5 requests refused by the safety filter; check the data first")
         return self.cache[key]
 
 
@@ -345,7 +391,8 @@ def boot(diffs: list[float], rng: random.Random, n: int = 2000) -> tuple[float, 
     return fmean(diffs), means[int(0.025 * n)], means[int(0.975 * n) - 1]
 
 
-def opposed_round(model: Model, pool, test, n: int, general: bool, OPPOSED=OPPOSED, icai: bool = False) -> None:
+def opposed_round(model: Model, pool, test, n: int, general: bool, OPPOSED=OPPOSED, icai: bool = False,
+                  judge_model: Model | None = None) -> None:
     """Both companies judge the same pairs and want opposite answers, so anything that treats them
     alike (no criteria, "shorter is better") scores exactly 50%."""
     (u, _, _), (v, _, _) = OPPOSED.values()
@@ -367,6 +414,7 @@ def opposed_round(model: Model, pool, test, n: int, general: bool, OPPOSED=OPPOS
     extracted = {c: extract_verified(model, choices[c][:N_CHOICES], choices[c]) for c in OPPOSED} if general else first
     for c, text in extracted.items():
         print(f"--- criteria extracted from {len(picked)} choices, {c}:\n{text}\n", flush=True)
+    model = judge_model or model  # the criteria stay those the local model extracted
     with_text = lambda t: JUDGE.format(criteria=f"\n\nCriteria:\n{t}\n")
     scores = {}  # arm -> company -> one score per pair
     for c, (w, line, full) in OPPOSED.items():
@@ -378,13 +426,22 @@ def opposed_round(model: Model, pool, test, n: int, general: bool, OPPOSED=OPPOS
             arms["round 3"] = with_text(first[c])
         if icai:
             arms["icai"] = with_text(by_icai[c])
+        if judge_model:  # each call costs plan usage: only the arms the question needs
+            arms = {k: arms[k] for k in ("generic", "full", "extracted", "other's")}
         for arm, system in arms.items():
             s = scores.setdefault(arm, {})[c] = [judge(model, system, p, sign(w, p)) for p in ps]
             print(f"{c} {arm}: {fmean(s):.3f}  order ties {s.count(0.5)}/{len(s)}", flush=True)
+            if judge_model:
+                print(f"    {model.calls} new calls, plan usage {getattr(model.client, 'used', {})}", flush=True)
         for arm, rule in {"rule:style": train_simple(choices[c], style),
                           "rule:shorter": lambda p: words(p[1]["response"]) - words(p[0]["response"])}.items():
             scores.setdefault(arm, {})[c] = [0.5 if (d := rule(p)) == 0 else float((d > 0) == (sign(w, p) > 0))
                                              for p in ps]
+    if model.blocked:
+        keep = [f"Request:\n{p[0]['prompt']}" not in model.blocked for p in ps]
+        ps = [p for p, k in zip(ps, keep) if k]
+        scores = {arm: {c: [x for x, k in zip(v, keep) if k] for c, v in s.items()} for arm, s in scores.items()}
+        print(f"{len(keep) - len(ps)} pairs refused by the safety filter, dropped from every arm")
     # One value per pair: the two companies' scores on a pair mirror each other, so they are not
     # independent and must be resampled together.
     both = {arm: [fmean(t) for t in zip(*s.values())] for arm, s in scores.items()}
@@ -407,6 +464,7 @@ def opposed_round(model: Model, pool, test, n: int, general: bool, OPPOSED=OPPOS
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="qwen3:4b-instruct")
+    ap.add_argument("--judge", help="round 3 or 4: judge with this model instead, e.g. claude-haiku-5-5")
     ap.add_argument("--opposite", type=int, default=60)
     ap.add_argument("--random", type=int, default=40)
     ap.add_argument("--round", type=int, choices=(1, 2, 3, 4, 5), default=1)
@@ -435,7 +493,11 @@ def main() -> None:
                 for ps in evaluation_sets(u, test).values() for p in ps}
         test = [p for p in test if p[0]["prompt"] not in seen]
     if a.round >= 3:
-        return opposed_round(model, pool, test, a.limit or 200, general=a.round == 4)
+        strong = a.judge and Model(a.judge, out / f"cache_{a.judge}.jsonl")
+        opposed_round(model, pool, test, a.limit or 200, general=a.round == 4, judge_model=strong)
+        if strong:
+            print(f"{strong.calls} new calls, {getattr(strong.client, 'tokens', 0)} tokens")
+        return
 
     choices, sets = {}, {}
     for name, (u, _, _) in COMPANIES.items():
