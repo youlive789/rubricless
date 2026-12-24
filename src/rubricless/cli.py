@@ -42,6 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     p_score.add_argument("candidates", nargs="+", metavar="PROVIDER:MODEL[@PROMPT_FILE]",
                          help="e.g. ollama:qwen3:8b or anthropic:MODEL@v5.txt; without a file the agent file is the prompt")
     p_score.add_argument("--gold", help="gold-*.json file written by `rubricless label` for the same inputs")
+    p_score.add_argument("--misses", action="store_true", help="also print every input a remaining candidate got wrong")
     p_score.add_argument("--runs-dir", default="runs", help="where answers are kept; free-text ones include the inputs")
 
     p_cmp = sub.add_parser("compare", help="pick the better of two candidates' answers without seeing which is which")
@@ -81,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
         with out.open("w", encoding="utf-8") as f:
             f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
         print(f"{len(rows)} messages written to {out}")
+        if spec.labels and args.n and len(rows) > args.n:
+            print(f"more than {args.n}, because every label gets the same number")
         if spec.labels:
             counts = {x: sum(r["expected"] == x for r in rows) for x in spec.labels}
             short = [x for x, k in counts.items() if k < max(counts.values())]
@@ -101,14 +104,18 @@ def main(argv: list[str] | None = None) -> int:
         print(format_result(labeling.result()))
     elif args.cmd == "score":
         from .agent import load_agent
-        from .score import format_result, make_candidate, score
+        from .score import format_misses, format_result, make_candidate, score
 
         try:
             spec = load_agent(args.agent)
+            if args.misses and not spec.labels:
+                raise ValueError("--misses needs labels; free text has no wrong answers to list")
             result = score(spec, args.inputs, [make_candidate(c, spec) for c in args.candidates], args.gold, args.runs_dir)
         except (OSError, ValueError, RuntimeError, ImportError) as e:
             parser.error(str(e))
         print(format_result(result))
+        if args.misses:
+            print(format_misses(result, args.inputs))
     elif args.cmd == "compare":
         from .compare import Comparison, format_result, run
 
