@@ -66,6 +66,38 @@ pytest
 
 The demo compares three candidates on 1,500 synthetic support-ticket logs, then switches the reward definition and re-ranks them without refitting anything.
 
+## Starting a new agent
+
+Describe the agent in one short file:
+
+```yaml
+agent: support ticket router
+description: Sends online shop messages to the right team.
+output:                      # fixed labels; write `output: text` for free-form replies
+  shipping: where is it, delays, address changes
+  refund: refunds, returns, exchanges
+  other: anything else
+```
+
+```bash
+pip install -e ".[yaml]"
+rubricless generate router.yaml --client anthropic:MODEL   # writes router.eval.jsonl
+rubricless label router.yaml logs.jsonl                    # a person labels 100 real inputs, one per screen
+```
+
+`generate` writes messages for every label, before any real input exists. In [our banking77 test](docs/experiments/golden-set-banking77.md) such a set put clearly different candidates in the right order, but it could not separate close ones and its accuracy numbers were off by up to 16 points: use it to drop clearly worse candidates, not as a score. Use a writer model that is not itself a candidate. For `output: text` it writes the messages only, half of them situations that strain the optional `principles`; judge the candidates' answers with `compare` below. The client can also be `openai:`, `ollama:` or `claude-code:` (your own Claude Code login, for personal use).
+
+`label` draws real inputs at random and never shows the logged output, because people follow an answer they can see. The result is a golden set and also the `gold_labels` used below. Labels are saved with record ids but no texts.
+
+There is no command yet that scores candidates on these files. From Python (`candidates` as in Usage below):
+
+```python
+rows = [json.loads(line) for line in open("router.eval.jsonl", encoding="utf-8")]
+ev = Evaluator(labels=["shipping", "refund", "other"], estimator=KNNEstimator())
+for c in candidates:
+    print(c.name, gold_accuracy(lambda x: ev.predict(c, x), [(r["input"], r["expected"]) for r in rows]))
+```
+
 ## No logs yet, or no single right answer?
 
 Before launch there is no feedback to learn from, and for free-form text (drafts, support replies) the router above cannot tell candidates apart. `rubricless compare` lets a person decide instead: it shows two candidates' answers side by side without saying which is which, and asks one question, "which is better?"

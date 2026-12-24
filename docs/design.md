@@ -34,8 +34,8 @@ principles:                        # 선택. 질문을 만들 때 쓴다
 
 | | 정답이 있는 일 (분류, 추출) | 정답이 없는 일 (글쓰기, 상담) |
 | --- | --- | --- |
-| 초기 | 라벨별 질문을 자동 생성 → 뚜렷하게 나쁜 후보를 거름. 사람 손은 들지 않음 **[시험 통과, 명령은 미구현]** | 질문만 자동 생성 **[시험 코드]** → 후보의 답을 `rubricless compare`로 고름 **[구현]** |
-| 운영 | 로그 + 사람이 무작위로 뽑아 정답을 단 약 100건으로 후보 비교 (`Evaluator`, PPI) **[구현, 실제 로그로는 미검증]** | 두 후보를 일부 요청씩 함께 내보내고 채택·수정·폐기 비율을 비교 **[미구현]** |
+| 초기 | 라벨별 질문을 자동 생성 → 뚜렷하게 나쁜 후보를 거름. 사람 손은 들지 않음 **[구현: `rubricless generate`]** | 질문만 자동 생성 **[구현: `rubricless generate`]** → 후보의 답을 `rubricless compare`로 고름 **[구현]** |
+| 운영 | 로그 + 무작위로 뽑아 사람이 정답을 단 약 100건(`rubricless label`)으로 후보 비교 (`Evaluator`, PPI) **[구현, 실제 로그로는 미검증]** | 두 후보를 일부 요청씩 함께 내보내고 채택·수정·폐기 비율을 비교 **[미구현]** |
 
 그림에서 지켜야 할 것
 
@@ -130,6 +130,8 @@ flowchart TD
 | `rank_agreement` | `calibration.py` | Kendall τ 순위 일치 | 구현 |
 | `ppi_delta` | `calibration.py` | 정답 라벨로 Δ 편향 보정, 신뢰구간 | 구현 |
 | `RunRegistry` | `registry.py` | 매니페스트 저장·로드·목록 | 구현 |
+| `AgentSpec`, `generate` | `agent.py`, `generate.py` | 에이전트 파일에서 초기 eval 셋을 만듦. 엔진과 별개 | 구현 |
+| `Labeling` | `label.py` | 실제 입력의 무작위 표본에 사람이 정답을 붙임. 로그에 있던 답은 보여주지 않음 | 구현 |
 | `Comparison` | `compare.py` | 사람이 두 후보를 가린 채 비교. 엔진과 별개 | 구현 |
 | `SignalAdapter` | — | 서비스 로그 → `LogRecord` | 미구현 |
 | `ConfoundingCorrector` | — | 선택 이유로 재가중 | 미구현 |
@@ -255,8 +257,9 @@ PFN-OPE 초록만 직접 확인했고 나머지는 검색 요약 기준이다. �
 - [x] **컨셉 검증 실험**: 선택에서 기준을 배워 채점하는 방법이 단순한 방법보다 낫다는 증거를 얻지 못했다 ([결과](experiments/helpsteer2-concept.md)). 아래 피드백 유도 judge와 플랫폼(§10)은 보류
 - [ ] **원칙 기반 평가** (보류: 시험에서 LLM 판정이 사람과 맞지 않음): 사람이 쓴 짧은 원칙 + 원칙별 신뢰도 측정 ([설계 초안](principles.md), [시험 계획](experiments/principles-pilot.md)). 정답이 없는 태스크와 로그가 없는 초기 단계용
 - [x] 가려진 비교 명령 (`rubricless compare`, §5)
-- [ ] **초기 셋 생성 명령**: YAML → 라벨별 질문 → 후보 거르기 ([시험](experiments/golden-set-banking77.md) 통과)
-- [ ] **정답 달기 화면**: 실제 입력의 무작위 표본에 사람이 정답을 단다. `gold_labels`로 바로 쓸 수 있게
+- [x] 초기 셋 생성 명령 (`rubricless generate`): YAML → 라벨별 질문 ([시험](experiments/golden-set-banking77.md) 통과)
+- [ ] **채점 명령**: 만든 셋이나 정답을 단 셋으로 후보를 채점한다. 지금은 Python으로만 된다
+- [x] 정답 달기 화면 (`rubricless label`): 실제 입력의 무작위 표본에 사람이 정답을 단다. 결과를 `gold_labels`로 바로 쓴다
 - [ ] 글쓰기 태스크의 운영 비교: 두 후보를 나눠 내보냈을 때 채택·수정·폐기 비율의 차이와 구간
 - [ ] 피드백 유도 루브릭 judge (보류)
 - [ ] 에이전트 결정 지점 어댑터 (`trace`를 중첩으로 둘지 별도 테이블로 둘지 결정 필요)

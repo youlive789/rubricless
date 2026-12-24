@@ -13,6 +13,8 @@ pip install -e ".[dev]"     # core dep: pydantic only
 pytest                      # pythonpath=src is set in pyproject
 rubricless demo --no-save     # synthetic end-to-end run
 rubricless schema             # JSON Schema of LogRecord v1
+rubricless generate agent.yaml --client PROVIDER:MODEL   # first eval set from the agent file
+rubricless label agent.yaml inputs.jsonl   # a person labels a random draw of real inputs
 rubricless compare a.jsonl b.jsonl   # blind comparison page (id, input, output)
 ```
 
@@ -26,6 +28,10 @@ rubricless compare a.jsonl b.jsonl   # blind comparison page (id, input, output)
 - `calibration.py` — Kendall tau rank agreement; `ppi_delta`, the bias-corrected delta the gate must use.
 - `registry.py` — manifests; `run_id` hashes inputs only (not results). Saving different results under an existing `run_id` raises.
 - `compare.py` — `rubricless compare`: a person picks between two candidates blind. Separate from the engine; the interval must stay valid under optional stopping (`test_interval_holds_when_looking_after_every_pick`). Answers files never contain texts.
+- `agent.py` — `AgentSpec`, the one file per agent (YAML via the optional `yaml` extra, or JSON).
+- `generate.py` — `rubricless generate`: messages per label, or questions only for free text. For screening candidates, never an accuracy score.
+- `label.py` — `rubricless label`: gold labels from a person on a random draw. The page must never receive the logged output; files never contain texts.
+- `web.py` — the local page server shared by `compare` and `label`.
 - `demo.py` — synthetic scenario used by the CLI and the regression test.
 
 ## Invariants

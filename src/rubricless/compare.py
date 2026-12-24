@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import json
 import random
-import webbrowser
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import HTTPServer
 from math import lgamma, log
 from pathlib import Path
 from typing import Optional
 
 from . import __version__
-from .utils import stable_hash
+from .utils import read_rows, stable_hash
+from .web import local_server, page, serve
 
 # choice -> winner on screen. An answer that is no answer loses; it is not dropped, or a candidate
 # that often breaks would look better for it.
@@ -52,28 +52,10 @@ def settled(k: int, n: int) -> bool:
     return lo > 0.5 or hi < 0.5
 
 
-def read_answers(path: Path) -> dict[str, dict]:
-    rows: dict[str, dict] = {}
-    for i, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-            key, text, out = str(row["id"]), row["input"], row["output"]
-        except (ValueError, KeyError, TypeError) as e:
-            raise ValueError(f"{path}, line {i}: needs a JSON object with id, input and output ({e!r})") from None
-        if not isinstance(text, str) or not isinstance(out, str):
-            raise ValueError(f"{path}, line {i}: input and output must be strings")
-        if key in rows:
-            raise ValueError(f"{path}, line {i}: id {key!r} appears twice")
-        rows[key] = {"input": text, "output": out}
-    return rows
-
-
 class Comparison:
     def __init__(self, path_a: str | Path, path_b: str | Path, out_dir: str | Path = "runs"):
         path_a, path_b = Path(path_a), Path(path_b)
-        a, b = read_answers(path_a), read_answers(path_b)
+        a, b = (read_rows(p, "input", "output") for p in (path_a, path_b))
         shared = [i for i in a if i in b]
         if not shared:
             raise ValueError("the two files have no id in common")
@@ -173,28 +155,11 @@ def format_result(r: dict) -> str:
     return "\n".join(lines)
 
 
-PAGE = """<!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>rubricless compare</title><style>
-:root{color-scheme:light dark;--bg:#f6f7f8;--fg:#1c1e21;--box:#fff;--line:#d0d5da;--main:#1f5fbf;--err:#b3261e}
-@media(prefers-color-scheme:dark){:root{--bg:#17191c;--fg:#e6e8ea;--box:#212429;--line:#3d434a;--main:#7fb0f5;--err:#ff9a92}}
-body{font:16px/1.65 system-ui,"Malgun Gothic",sans-serif;max-width:1150px;margin:0 auto;padding:20px;color:var(--fg);background:var(--bg)}
-header{display:flex;justify-content:space-between;gap:16px}h2{font-size:15px;margin:0 0 6px}
-.box{background:var(--box);border:1px solid var(--line);border-radius:8px;padding:14px 18px}.text{white-space:pre-wrap;overflow-wrap:anywhere}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0}.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
-button{font:inherit;padding:8px 18px;border-radius:6px;border:1px solid var(--line);background:var(--box);color:var(--fg);cursor:pointer}
-button.main{border-color:var(--main);color:var(--main);font-weight:600}button.saved{outline:3px solid var(--main)}button:disabled{opacity:.4;cursor:default}
-button:focus-visible{outline:3px solid var(--main);outline-offset:2px}#err{color:var(--err)}
-@media(max-width:700px){.two{grid-template-columns:1fr}}</style>
-<header><span id="state"></span><span id="pos"></span></header><main></main><p id="err" role="alert"></p><script>
-const ko=navigator.language.startsWith('ko');document.documentElement.lang=ko?'ko':'en';
+PAGE = page("compare", """
 const T=ko?{input:'입력',left:'왼쪽 답',right:'오른쪽 답',q:'어느 답이 더 나은가요?',b:{left:'왼쪽 (1)',right:'오른쪽 (2)',same:'비슷함 (3)',left_broken:'왼쪽은 답이 아님',right_broken:'오른쪽은 답이 아님',both_broken:'둘 다 답이 아님'},
  back:'이전',stop:'그만하고 결과 보기',on:'계속 고르기',settled:'결론이 났습니다. 여기서 멈춰도 됩니다.',err:'저장하지 못했습니다. 프로그램이 켜져 있는지 확인하고 다시 눌러 주세요.',done:'모두 골랐습니다.'}
 :{input:'Input',left:'Left answer',right:'Right answer',q:'Which answer is better?',b:{left:'Left (1)',right:'Right (2)',same:'About the same (3)',left_broken:'Left is not an answer',right_broken:'Right is not an answer',both_broken:'Neither is an answer'},
  back:'Back',stop:'Stop and see the result',on:'Keep choosing',settled:'The result is settled. You can stop here.',err:'Not saved. Check that the program is still running and try again.',done:'All pairs judged.'};
-const $=i=>document.getElementById(i),main=document.querySelector('main');let s=null,started,busy=false;
-const el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
-const btn=(x,f,c)=>{const b=el('button',x,c);b.onclick=f;return b};
-const get=async u=>{const r=await fetch(u);if(!r.ok)throw 0;return r.json()};
-const guard=f=>async(...a)=>{if(busy)return;busy=true;$('err').textContent='';try{await f(...a)}catch{$('err').textContent=T.err}finally{busy=false}};
 async function load(n){s=await get('/pair'+(n==null?'':'?n='+n));if(s.done)return result();draw()}
 const go=guard(load);
 const choose=guard(async c=>{const r=await fetch('/save',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -218,69 +183,25 @@ async function result(){const r=await get('/result'),done=s&&s.done;s=null;main.
   :(ko?'두 후보가 비슷해서 1,000쌍 안에는 결론이 나기 어렵습니다.':'The two are too close to settle within 1,000 pairs.'));
  main.append(box);if(r.left){const d=el('div',null,'row');d.append(btn(T.on,()=>go()));main.append(d)}}
 onkeydown=e=>{const c={1:'left',2:'right',3:'same'}[e.key];if(c&&s&&!s.done&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey)choose(c)};
-go()</script></html>"""
+go()""")
 
 
 def make_server(comparison: Comparison, port: int = 0) -> HTTPServer:
-    class Handler(BaseHTTPRequestHandler):
-        def reply(self, body, code: int = 200, kind: str = "application/json") -> None:
-            data = (body if isinstance(body, str) else json.dumps(body)).encode()
-            self.send_response(code)
-            self.send_header("Content-Type", f"{kind}; charset=utf-8")
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(data)
+    def pair(n: Optional[int]) -> dict:
+        c = comparison
+        if n is None:
+            n = next((k for k, p in enumerate(c.pairs) if p["id"] not in c.choices), len(c.pairs))
+        if n >= len(c.pairs):
+            return {"done": True}
+        p = c.pairs[n]
+        # candidate names and the running score stay on this side
+        return {"n": n, "total": len(c.pairs), "input": p["input"], "left": p["outputs"][p["left"]],
+                "right": p["outputs"][1 - p["left"]], "saved": c.choices.get(p["id"]),
+                "settled": c.result()["winner"] is not None}
 
-        def ours(self) -> bool:
-            # another site must not read the texts by pointing its own name at this machine
-            return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
-
-        def do_GET(self) -> None:
-            c, (path, _, query) = comparison, self.path.partition("?")
-            if not self.ours():
-                return self.reply({}, 403)
-            if path == "/":
-                return self.reply(PAGE, kind="text/html")
-            if path == "/result":
-                return self.reply(c.result())
-            asked = query.removeprefix("n=")
-            if path != "/pair" or (query and not asked.isdecimal()):
-                return self.reply({}, 404)
-            n = int(asked) if asked else next((k for k, p in enumerate(c.pairs) if p["id"] not in c.choices), len(c.pairs))
-            if n >= len(c.pairs):
-                return self.reply({"done": True})
-            pair, r = c.pairs[n], c.result()
-            # candidate names and the running score stay on this side
-            self.reply({"n": n, "total": len(c.pairs), "input": pair["input"], "left": pair["outputs"][pair["left"]],
-                        "right": pair["outputs"][1 - pair["left"]], "saved": c.choices.get(pair["id"]),
-                        "settled": r["winner"] is not None})
-
-        def do_POST(self) -> None:
-            # requiring JSON makes browsers refuse posts from other sites
-            if not self.ours() or self.path != "/save" or self.headers.get("Content-Type") != "application/json":
-                return self.reply({}, 403)
-            try:
-                row = json.loads(self.rfile.read(min(int(self.headers["Content-Length"]), 10_000)))
-                comparison.save(int(row["n"]), row["choice"], float(row.get("seconds", 0)))
-            except (ValueError, KeyError, TypeError):
-                return self.reply({}, 400)
-            self.reply({})
-
-        def log_message(self, *_) -> None:
-            pass  # nothing about the texts or choices goes to the terminal
-
-    return HTTPServer(("127.0.0.1", port), Handler)
+    return local_server(PAGE, pair, comparison.result,
+                        lambda row: comparison.save(int(row["n"]), row["choice"], float(row.get("seconds", 0))), port)
 
 
 def run(comparison: Comparison) -> None:
-    server = make_server(comparison)
-    url = f"http://127.0.0.1:{server.server_port}"
-    print(f"{len(comparison.pairs)} pairs at {url}\nSaved as you go to {comparison.file}. Ctrl+C to stop.", flush=True)
-    webbrowser.open(url)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
+    serve(make_server(comparison), f"{len(comparison.pairs)} pairs", comparison.file)
