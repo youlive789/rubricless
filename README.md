@@ -66,6 +66,17 @@ pytest
 
 The demo compares three candidates on 1,500 synthetic support-ticket logs, then switches the reward definition and re-ranks them without refitting anything.
 
+## No logs yet, or no single right answer?
+
+Before launch there is no feedback to learn from, and for free-form text (drafts, support replies) the router above cannot tell candidates apart. `rubricless compare` lets a person decide instead: it shows two candidates' answers side by side without saying which is which, and asks one question, "which is better?"
+
+```bash
+rubricless compare prompt-v4.jsonl prompt-v5.jsonl            # opens a page on this computer only
+rubricless compare prompt-v4.jsonl prompt-v5.jsonl --report   # result so far
+```
+
+Each file has one JSON object per line with `id`, `input` and `output`; records are matched on `id`. Choices are saved as you go, with record ids but no texts, so you can stop and resume. The interval stays valid whenever you stop, and the report says "not known yet" rather than naming a winner too early. Expect roughly 60 decided pairs to settle a 70:30 preference and about 280 for 60:40. An output that is not an answer at all can be marked as such: it counts as a loss and is reported separately.
+
 ## Usage
 
 ```python

@@ -1,4 +1,4 @@
-"""Command line: `rubricless demo`, `rubricless schema`, `rubricless runs`."""
+"""Command line: `rubricless demo`, `schema`, `runs`, `compare`."""
 from __future__ import annotations
 
 import argparse
@@ -21,6 +21,12 @@ def main(argv: list[str] | None = None) -> int:
     p_runs = sub.add_parser("runs", help="list saved runs")
     p_runs.add_argument("--runs-dir", default="runs")
 
+    p_cmp = sub.add_parser("compare", help="pick the better of two candidates' answers without seeing which is which")
+    p_cmp.add_argument("a", help="JSONL file with id, input, output")
+    p_cmp.add_argument("b", help="the other candidate's answers to the same ids")
+    p_cmp.add_argument("--runs-dir", default="runs", help="where choices are saved (record ids only, no texts)")
+    p_cmp.add_argument("--report", action="store_true", help="only print the result so far")
+
     args = parser.parse_args(argv)
     if args.cmd == "demo":
         from .demo import run_demo
@@ -34,6 +40,16 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "runs":
         for run_id in RunRegistry(args.runs_dir).list():
             print(run_id)
+    elif args.cmd == "compare":
+        from .compare import Comparison, format_result, run
+
+        try:
+            comparison = Comparison(args.a, args.b, args.runs_dir)
+        except (OSError, ValueError) as e:
+            parser.error(str(e))
+        if not args.report:
+            run(comparison)
+        print(format_result(comparison.result()))
     return 0
 
 
