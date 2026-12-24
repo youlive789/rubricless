@@ -99,8 +99,8 @@ The **[getting started guide](docs/guide.en.md)** covers how to write the rubric
 
 | Command | What it does | Good to know |
 | --- | --- | --- |
-| `generate` | makes a first eval set from the rubric file: messages with labels, or messages only for free text | for dropping clearly worse candidates; in [our test](docs/experiments/golden-set-banking77.md) its accuracy numbers were off by up to 16 points |
-| `score` | runs candidates and marks those clearly worse than the best one; for free text it collects answers for `compare` | shows percentages only for real inputs; free-text answer files include the inputs |
+| `generate` | makes a first eval set from the rubric file: messages with labels (half of them hard on purpose), or messages only for free text | for dropping clearly worse candidates; in [our test](docs/experiments/golden-set-banking77.md) its accuracy numbers were off by up to 16 points |
+| `score` | runs candidates and marks those clearly worse than the best one; `--misses` lists what they got wrong; for free text it collects answers for `compare` | shows percentages only for real inputs; free-text answer files include the inputs |
 | `label` | a person labels a random draw of real inputs; the result is a golden set and the `gold_labels` used below | never shows the logged output, never saves texts |
 | `compare` | shows two candidates' answers blind and asks only "which is better?" | valid whenever you stop; about 60 decided pairs settle 70:30, about 280 settle 60:40 |
 

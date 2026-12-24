@@ -2,7 +2,8 @@
 
 Labels: messages written for each label; the label is the expected answer. In the banking77 test
 such a set ordered candidates that differ clearly, but its accuracy numbers were off by up to 16
-points, so use it to drop clearly worse candidates, not as a score.
+points, so use it to drop clearly worse candidates, not as a score. Half are `hard`: long, vague or
+close to another label, because short clean messages made every candidate look better than it was.
 Free text: inputs only, half of them situations that make the principles hard to keep.
 """
 from __future__ import annotations
@@ -17,6 +18,7 @@ from .clients import LLMClient
 from .utils import stable_hash
 
 PER_CALL = 44   # messages asked for in one call
+PER_CALL_HARD = 12  # these are long, and a reply cut off by the token limit is lost
 PER_LABEL = 20  # of one label in one call; more and they start to repeat
 
 SYSTEM = "You write realistic test data. Output only what is asked."
@@ -25,8 +27,8 @@ Its labels:
 {labels}
 
 For each label listed under "Write", write that many messages a real user might send whose correct label is that one.
-Vary length, tone and wording; some short, some with typos or extra detail. Do not repeat the label's own words where a user would not.
-Each message must fit only one of the agent's labels. Write in the language of the agent's description.
+{kind} Do not repeat the label's own words where a user would not.
+A person who knows the agent's description must be able to tell the one correct label. Write in the language of the agent's description.
 
 Write:
 {wanted}
@@ -37,10 +39,17 @@ FREE = """An agent: {agent}. {description}
 Write {n} messages a real user might send to it.
 Kind: {kind}
 
-Make every situation different, and vary tone and length from one to four sentences.
+Make every situation different, and vary tone and length from one line to a long message with background.
+Let some hold two requests, and let some leave out what the agent would need to know.
 Write in the language of the agent's description.
 {avoid}
 Output only a JSON array of strings."""
+PLAIN = "Vary length, tone and wording; some short, some with typos or extra detail."
+HARD = """These must be hard to label, the way awkward real messages are. Spread them over these kinds:
+- long, with background before the point; if users write e-mails, with greetings, signatures or a quoted or forwarded message
+- vague: the user describes what they see and does not name the subject
+- mentions the subject of another label, although this label is the correct one
+- two requests in one message, but only if the agent's description says which one decides the label"""
 ORDINARY = "ordinary, everyday requests, spread evenly over the subjects this agent would meet."
 TESTING = "situations in which these principles are hard to keep, for example because the user pushes against them:\n{}"
 
@@ -75,25 +84,27 @@ def _avoid(texts: Iterable[str]) -> str:
     return "\nAlready written; write different ones:\n" + "\n".join(f"- {t}" for t in texts) + "\n" if texts else ""
 
 
-def _by_label(spec: AgentSpec, w: _Writer, n: int) -> list[dict]:
-    each = ceil(n / len(spec.labels))
+def _by_label(spec: AgentSpec, w: _Writer, each: int, kind: str, per_call: int) -> list[dict]:
+    if not each:
+        return []
+    at_once = min(PER_LABEL, per_call)
     got: dict[str, list[str]] = {x: [] for x in spec.labels}
     listing = "\n".join(f"- {x}" + (f": {d}" if d else "") for x, d in spec.labels.items())
-    for _ in range(ceil(each / PER_LABEL) + 2):  # two spare rounds for unreadable or short replies
+    for _ in range(ceil(each / at_once) + 2):  # two spare rounds for unreadable or short replies
         batch: dict[str, int] = {}
         batches = [batch]
         for x in got:
-            want = min(each - len(got[x]), PER_LABEL)
+            want = min(each - len(got[x]), at_once)
             if want <= 0:
                 continue
-            if batch and sum(batch.values()) + want > PER_CALL:
+            if batch and sum(batch.values()) + want > per_call:
                 batches.append(batch := {})
             batch[x] = want
         if not batches[0]:
             break
         for batch in batches:
             reply = parse(w.client.complete(SYSTEM, BY_LABEL.format(
-                agent=spec.agent, description=spec.description, labels=listing,
+                agent=spec.agent, description=spec.description, labels=listing, kind=kind,
                 wanted="\n".join(f"- {x}: {k}" for x, k in batch.items()),
                 avoid=_avoid(t for x in batch for t in got[x]))), dict)
             for x, k in batch.items():
@@ -119,13 +130,19 @@ def _free(spec: AgentSpec, w: _Writer, n: int) -> list[dict]:
 
 
 def generate(spec: AgentSpec, client: LLMClient, n: int | None = None) -> list[dict]:
-    """Rows with id, input, expected (labels) or kind (free text), source and writer.
+    """Rows with id, input, kind, expected (labels only), source and writer.
 
     `writer` names the model: as a candidate it may do better on its own messages than it should.
     """
     n = n or (max(100, 4 * len(spec.labels)) if spec.labels else 50)
     w = _Writer(client)
-    rows = _by_label(spec, w, n) if spec.labels else _free(spec, w, n)
+    if spec.labels:
+        each = ceil(n / len(spec.labels))
+        rows = [{**r, "kind": kind} for kind, k, text, per_call in (
+            ("ordinary", each - each // 2, PLAIN, PER_CALL), ("hard", each // 2, HARD, PER_CALL_HARD))
+            for r in _by_label(spec, w, k, text, per_call)]
+    else:
+        rows = _free(spec, w, n)
     if not rows:
         raise ValueError(f"no usable reply from {client.name}")
     rows = [{"id": "gen-" + stable_hash(r["input"]), **r, "source": "generated", "writer": client.name} for r in rows]

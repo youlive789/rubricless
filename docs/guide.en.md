@@ -18,6 +18,8 @@ Here a rubric is not a detailed scoring sheet but **one short YAML file per agen
 
 First decide which kind of task it is. **If two people who know the job would give the same answer to the same input, it has labels.** Otherwise it is free text.
 
+**An agent that does both** (say, picks the team for an e-mail and also drafts the reply) gets two files: labels in `route.yaml`, `output: text` with principles in `reply.yaml`. Evaluate them separately, and split the candidate prompts the same way. How the two steps work together has to be checked separately.
+
 ### One right answer (labels)
 
 ```yaml
@@ -34,6 +36,7 @@ output:
 - Give each label one line. **The border with the label it is confused with** matters more than a list of what belongs.
 - Keep a label (`other`) for inputs that fit nowhere.
 - If two labels fit the same message, merge them or say which one wins.
+- **If one input can hold two requests, write the rule in `description`**, for example "If there are several requests, the first one decides." This is common in long inputs such as e-mails. With the rule, `generate` writes such messages too, and people label them the same way. Tasks that must return both labels are not supported yet.
 - Quote `yes`, `no`, `on`, `off` and numbers; YAML reads them as something else.
 
 ### No single right answer (free text)
@@ -61,7 +64,7 @@ Principles are used in two places: `generate` writes **messages that make them h
 
 ### Let an LLM draft it
 
-If you already have a system prompt or a job description, paste it into an LLM with the text below. **A person must correct the draft before it is used**: an LLM can invent plausible borders. Settle everything it left as `# CHECK:`, and make sure no comment ended up in the list of principles.
+If you already have a system prompt or a job description, paste it into an LLM with the text below. **A person must correct the draft before it is used**: an LLM can invent plausible borders. Settle everything it left as `# CHECK:`, and make sure no comment ended up in the list of principles. Put the decisions **into the candidates' system prompt too**: where the description was unclear, candidates will contradict each other.
 
 ```text
 Read the agent description below and write one YAML file. Output only the YAML.
@@ -106,7 +109,7 @@ rubricless generate reply.yaml --client claude-code:MODEL    # reply.eval.jsonl
 
 | | What it writes | Default size |
 | --- | --- | --- |
-| Labels | messages with the right label (`expected`) | 100, or 4 per label if there are many |
+| Labels | messages with the right label (`expected`); half are ordinary (`ordinary`), half are long, vague or close to another label (`hard`) | 100, or 4 per label if there are many |
 | Free text | messages only; with principles, half are ordinary (`ordinary`) and half make the principles hard to keep (`testing`) | 50 |
 
 There is one message per line, so open the file in an editor and delete the odd ones. An existing file is never overwritten.
@@ -123,12 +126,28 @@ rubricless score router.yaml router.eval.jsonl ollama:qwen3:8b ollama:qwen3:8b@v
 
 Drop the candidates marked `worse than the best`. `not told apart` does not mean they are equally good; it means **this set cannot tell**. Do not name a winner because of a few more right answers. In [our banking77 test](experiments/golden-set-banking77.md) (Korean) a generated set ordered candidates at least 5 points apart correctly, but swapped two that were 3.5 points apart, and its accuracy numbers were off by up to 16 points. That is why no percentage is shown.
 
+**Add `--misses` to see where candidates went wrong.** It uses the answers already collected and makes no new calls.
+
+```bash
+rubricless score router.yaml router.eval.jsonl ollama:qwen3:8b ollama:qwen3:8b@v2.txt --misses
+```
+
+| What you see | What to do |
+| --- | --- |
+| a message every candidate got wrong | suspect the expected label or the border in the rubric first |
+| errors on one border (`most often wrong: refund -> shipping 8`) | state that border in the candidate prompt and run it as a new candidate |
+| errors all over | more likely the model's limit than the prompt's |
+
+Once you have fixed a prompt by looking at the misses, its score on the same set goes up by itself. Check it on **a newly generated set**.
+
 ### Free text
 
 ```bash
 rubricless score reply.yaml reply.eval.jsonl anthropic:MODEL@v1.txt anthropic:MODEL@v2.txt
 rubricless compare ANSWERS_1 ANSWERS_2     # score prints this command for you
 ```
+
+Read a few lines of the answer files first. If replies come with "Here is a draft" or notes around them, they cannot be sent as they are. Adding "output only the reply" to the prompt file and running again is quicker than judging 50 pairs.
 
 `compare` shows two answers side by side without saying which candidate wrote them and asks only which is better. It helps to keep the principles next to you. You can stop at any time and the result stays valid. A 70:30 preference needs about 60 decided pairs, so if the default 50 messages end in "not known yet", make more with `generate --n 100 --out NEW_FILE`.
 

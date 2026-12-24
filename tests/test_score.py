@@ -8,7 +8,7 @@ from rubricless import Candidate
 from rubricless.agent import AgentSpec
 from rubricless.cli import main
 from rubricless.compare import Comparison
-from rubricless.score import LOGGED, format_result, paired_p, score
+from rubricless.score import LOGGED, format_misses, format_result, paired_p, score
 
 SPEC = AgentSpec(agent="router", description="d", output=["x", "y"])
 TEXT = AgentSpec(agent="writer", description="d", output="text", principles=["be brief"])
@@ -51,6 +51,19 @@ def test_marks_only_clearly_worse_and_reruns_ask_nothing(made, tmp_path):
     text = format_result(r)
     assert "%" not in text and "not told apart: good, near" in text  # no accuracy from generated inputs
     assert score(SPEC, made, [good, near, bad], runs_dir=tmp_path) == r and len(good.client.asked) == 60
+    assert all("secret" not in f.read_text(encoding="utf-8") for f in tmp_path.glob("score-*/*"))
+
+
+def test_misses_show_where_the_remaining_candidates_fail(made, tmp_path):
+    rows = [json.loads(x) for x in made.read_text(encoding="utf-8").split("\n")]
+    write(made, [{**r, "kind": "hard" if i < 30 else "ordinary"} for i, r in enumerate(rows)])
+    slip = lambda *bad: lambda t: "x" if t in bad else truth(t)
+    r = score(SPEC, made, [cand("a", slip("secret 1", "secret 3")), cand("b", slip("secret 1")), cand("bad", lambda t: "x")], runs_dir=tmp_path)
+    text = format_result(r)
+    assert "58 right, ordinary 30/30, hard 28/30" in text and "most often wrong: y -> x 2" in text
+    shown = format_misses(r, made)
+    assert shown.index("secret 1 ") < shown.index("secret 3 ") and shown.count("everyone missed it") == 1
+    assert "secret 5" not in shown and "bad:" not in shown  # a dropped candidate's errors are noise
     assert all("secret" not in f.read_text(encoding="utf-8") for f in tmp_path.glob("score-*/*"))
 
 

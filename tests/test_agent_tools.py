@@ -56,6 +56,7 @@ def test_generate_fills_every_label_despite_bad_and_short_replies():
     rows = generate(SPEC, Fake(reply), n=30)
     assert sorted(r["expected"] for r in rows) == ["other"] * 10 + ["refund"] * 10 + ["shipping"] * 10
     assert len({r["id"] for r in rows}) == len({r["input"] for r in rows}) == 30  # no text under two labels
+    assert sorted({(r["expected"], r["kind"]) for r in rows}) == [(x, k) for x in ("other", "refund", "shipping") for k in ("hard", "ordinary")]
     assert all(r["source"] == "generated" and r["writer"] == "fake:writer" for r in rows)
 
 
@@ -66,7 +67,8 @@ def test_generate_many_labels_and_many_per_label_use_several_calls():
     assert all(sum(wanted(p).values()) <= 44 for p in many.prompts)
     two = Fake(reply)
     assert len(generate(AgentSpec(agent="a", description="d", output=["x", "y"]), two, n=100)) == 100
-    assert "Already written" in two.prompts[1]
+    assert any("Already written" in p for p in two.prompts)
+    assert all(sum(wanted(p).values()) <= 12 for p in two.prompts if "hard to label" in p)  # long replies get cut off
 
 
 def test_generate_free_text_asks_for_hard_situations():

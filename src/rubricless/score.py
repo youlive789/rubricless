@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from math import comb, sqrt
 from pathlib import Path
@@ -31,7 +32,7 @@ def default_prompt(spec: AgentSpec) -> str:
     if spec.labels:
         lines += ["Classify the user's message."] + [f"- {x}: {d}" for x, d in spec.labels.items() if d]
     else:
-        lines += ["Reply to the user's message."] + (["Principles:"] if spec.principles else []) + [f"- {p}" for p in spec.principles]
+        lines += ["Reply to the user's message. Output only the reply itself: no notes, headings or comments around it."] + (["Principles:"] if spec.principles else []) + [f"- {p}" for p in spec.principles]
     return "\n".join(lines)
 
 
@@ -150,9 +151,32 @@ def score(spec: AgentSpec, inputs: str | Path, candidates: Sequence[Candidate], 
         result["best"] = best
         result["scores"] = {n: {"right": sum(h), "unreadable": sum(x == INVALID for x in outputs[n].values()),
                                 "worse_than_best": n != best and paired_p(h, hits[best]) * pairs < 0.05} for n, h in hits.items()}
+        kinds = {k: [j for j, i in enumerate(used) if data[i].get("kind") == k] for k in ("ordinary", "hard")}
+        if all(kinds.values()):
+            result["by_kind"] = {n: {k: [sum(h[j] for j in ix), len(ix)] for k, ix in kinds.items()} for n, h in hits.items()}
+        # ids and labels only; the texts stay in the inputs file
+        result["misses"] = [{"id": i, "expected": right[i], "answers": wrong} for j, i in enumerate(used)
+                            if (wrong := {n: outputs[n][i] for n in hits if not hits[n][j]})]
     (folder / f"result-{stable_hash([result['set_hash'], sorted(c.version for c in candidates)])}.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     return result
+
+
+def format_misses(r: dict, inputs: str | Path) -> str:
+    """Every input that a candidate still in the running got wrong, those that all got wrong first."""
+    running = [n for n, s in r["scores"].items() if not s["worse_than_best"]]
+    rows = read_rows(inputs, "input")
+    missed = [(m, {n: x for n, x in m["answers"].items() if n in running}) for m in r["misses"]]
+    missed = sorted((m for m in missed if m[1]), key=lambda m: (-len(m[1]), m[0]["expected"]))
+    lines = []
+    for m, wrong in missed:
+        everyone = len(running) > 1 and len(wrong) == len(running)
+        text = " ".join(rows[m["id"]]["input"].split())
+        lines += ["", f"[{m['expected']}] {text[:300]}{'...' if len(text) > 300 else ''}  ({m['id']})"]
+        lines += [f"    {n}: {x}" for n, x in wrong.items()]
+        if everyone:
+            lines.append("    everyone missed it: check the expected label and the agent file first")
+    return "\n".join(lines) or "nothing was missed"
 
 
 def format_result(r: dict) -> str:
@@ -163,7 +187,11 @@ def format_result(r: dict) -> str:
             lo, hi = wilson(s["right"], r["n"])
             lines.append(f"  {name:<{width}}  {s['right']:>4} right" + ("" if r["generated"] else f" = {s['right'] / r['n']:.0%} [{lo:.0%}, {hi:.0%}]")
                          + (f", {s['unreadable']} unreadable" if s["unreadable"] else "")
+                         + "".join(f", {k} {a}/{b}" for k, (a, b) in r.get("by_kind", {}).get(name, {}).items())
                          + ("  worse than the best" if s["worse_than_best"] else ""))
+            mixed = Counter((m["expected"], m["answers"][name]) for m in r["misses"] if name in m["answers"])
+            if mixed and not s["worse_than_best"]:
+                lines.append(f"  {'':<{width}}  most often wrong: " + ", ".join(f"{y} -> {x} {k}" for (y, x), k in mixed.most_common(3)))
         left = [n for n, s in r["scores"].items() if not s["worse_than_best"]]
         if len(left) > 1:
             lines.append(f"not told apart: {', '.join(left)}")
