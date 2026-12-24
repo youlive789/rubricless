@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <strong>운영 피드백으로 하는, 루브릭 없는 LLM 평가.</strong><br>
-  금방 낡는 루브릭 대신, 사용자의 정정·에스컬레이션·편집이 "좋은 출력"을 정의합니다.
+  <strong>운영 피드백으로 하는, 세부 루브릭 없는 LLM 평가.</strong><br>
+  시작은 짧은 파일 하나로, 그 뒤로는 사용자의 정정·에스컬레이션·편집이 "좋은 출력"을 정의합니다.
 </p>
 
 <p align="center">
@@ -32,6 +32,13 @@
 
 rubricless는 기준을 다른 곳으로 옮깁니다. **시스템이 이미 모으고 있는 피드백**, 즉 사람이 출력을 고치거나, 상위로 넘기거나, 초안을 다시 쓰거나, 그대로 수락한 기록입니다. 후보 프롬프트와 모델을 이 로그로 오프라인에서 비교하고, 후보나 보상 정의가 바뀌어도 평가기를 다시 학습하지 않습니다.
 
+피드백이 아직 없는 초기에는 에이전트마다 짧은 파일 하나를 쓰고, 거기서 만든 eval 셋으로 후보를 거릅니다.
+
+| | 정답이 있는 일 (분류, 추출) | 정답이 없는 일 (초안, 상담 답변) |
+| --- | --- | --- |
+| **출시 전** | `generate` → `score` | `generate` → `score` → `compare` |
+| **운영 중** | `label` 100건 → `score --gold`, 로그와 함께 `Evaluator` | 실제 질문으로 `score` → `compare`. 채택·수정 비율 비교는 예정 |
+
 이 접근은 off-policy evaluation(OPE), 특히 [PFN-OPE](https://arxiv.org/abs/2610.10848)의 문제 설정에서 출발했고, 소량의 정답 셋을 계속 갱신하며 추정치를 보정합니다.
 
 ## 작동 방식
@@ -51,7 +58,7 @@ rubricless는 기준을 다른 곳으로 옮깁니다. **시스템이 이미 모
 
 모델이 필요한 건 4단계뿐이고, 그것도 후보가 운영 출력과 갈리는 구간에만 씁니다. 후보는 같은 레코드에서 운영 모델과의 짝지은 차이(`delta_ci95`)로 비교하고, A/A 테스트로 운영 모델과 품질이 같은 후보가 더 좋아 보이지 않는지 확인합니다. 이 차이에는 추정기 편향이 남아 있으므로, `gold_labels`(무작위로 뽑은 로그 레코드의 정답)를 넣어 편향을 보정한 `ppi` Δ를 구합니다. 이 구간에는 추정기 오차가 포함되며, 배포 판단에는 이 값만 써야 합니다. 소량의 정답 셋으로는 추정기가 후보 순위를 제대로 매기는지도 확인합니다. 모든 실행은 매니페스트로 저장되고, `run_id`는 모든 입력(로그 내용, 보상 정의, 추정기, 제약, 후보, 샘플링, 코드 버전)의 해시입니다. 결과는 해시에 넣지 않으며, 같은 `run_id`에 다른 결과를 저장하려 하면 레지스트리가 거부합니다.
 
-사람이 정하는 것은 **신호 가중치 몇 줄**과 **최소한의 하드 제약**뿐입니다.
+사람이 정하는 것은 **신호 가중치 몇 줄**과 **최소한의 하드 제약**, 초기에 쓰는 **짧은 루브릭 파일**뿐입니다.
 
 ## 빠른 시작
 
@@ -68,48 +75,38 @@ pytest
 
 ## 새 에이전트를 시작할 때
 
-에이전트를 짧은 파일 하나로 설명합니다.
+운영 로그가 없는 초기에는 **짧은 루브릭 파일 하나**에서 시작합니다. 세부 채점표가 아니라, 하는 일과 라벨(글쓰기면 지켜야 할 큰 원칙 3~5개)만 적습니다.
 
 ```yaml
+# router.yaml
 agent: 쇼핑몰 문의 분류
 description: 온라인 쇼핑몰 고객 문의를 담당 부서로 보낸다.
-output:                      # 정해진 라벨. 자유롭게 쓰는 글이면 `output: text`
-  배송: 배송 상태, 지연, 주소 변경
-  환불: 환불, 반품, 교환
+output:                      # 정해진 라벨. 자유롭게 쓰는 글이면 `output: text`와 `principles:`
+  배송: 배송 상태, 지연, 주소 변경. 반품 상품의 수거는 환불
+  환불: 환불, 반품, 교환. 반품 수거 일정도 포함
   기타: 그 밖의 문의
 ```
 
 ```bash
 pip install -e ".[yaml]"
-rubricless generate router.yaml --client anthropic:MODEL   # router.eval.jsonl을 만듦
-rubricless label router.yaml logs.jsonl                    # 실제 입력 100건에 사람이 한 화면에 하나씩 정답을 붙임
+rubricless generate router.yaml --client anthropic:MODEL                       # eval 셋: router.eval.jsonl
+rubricless score router.yaml router.eval.jsonl ollama:qwen3:8b ollama:qwen3:8b@v2.txt
+rubricless label router.yaml logs.jsonl                                        # 출시 후: 실제 입력 100건에 사람이 정답을 붙임
+rubricless score router.yaml logs.jsonl ollama:qwen3:8b --gold runs/gold-ID.json
 ```
 
-`generate`는 실제 입력이 없을 때 라벨마다 문의를 만듭니다. [banking77 시험](docs/experiments/golden-set-banking77.md)에서 이렇게 만든 셋은 뚜렷하게 차이 나는 후보의 순서를 맞혔지만, 비슷한 후보는 가리지 못했고 정확도 숫자는 최대 16%p 어긋났습니다. 점수로 쓰지 말고 뚜렷하게 나쁜 후보를 거르는 데 쓰세요. 문의를 만드는 모델은 후보가 아닌 것으로 고르세요. `output: text`면 질문만 만들고, 선택 항목인 `principles`를 적으면 절반은 그 원칙을 지키기 어려운 상황으로 만듭니다. 후보의 답은 아래 `compare`로 고릅니다. `--client`에는 `openai:`, `ollama:`, `claude-code:`(본인의 Claude Code 로그인, 개인 용도)도 쓸 수 있습니다.
+**[시작 가이드](docs/guide.ko.md)** 에 루브릭 쓰는 법, 초안을 LLM에게 맡기는 프롬프트, 만든 셋을 확인하고 후보를 고르는 순서가 있습니다.
 
-`label`은 실제 입력을 무작위로 뽑고, 로그에 있던 답은 보여주지 않습니다. 답이 보이면 사람이 따라가기 때문입니다. 결과는 골든셋이면서 아래에 나오는 `gold_labels`로도 쓰입니다. 레코드 id와 라벨만 저장하고 글은 저장하지 않습니다.
+| 명령 | 하는 일 | 알아둘 점 |
+| --- | --- | --- |
+| `generate` | 루브릭 파일에서 초기 eval 셋을 만든다. 분류면 문의와 정답 라벨, 글쓰기면 질문만 | 뚜렷하게 나쁜 후보를 거르는 용도. [시험](docs/experiments/golden-set-banking77.md)에서 정확도 숫자는 실제와 최대 16%p 달랐다 |
+| `score` | 후보를 돌려 가장 나은 것보다 뚜렷하게 나쁜 후보를 표시한다. 글쓰기면 답을 모아 `compare`로 넘긴다 | 정확도(%)는 실제 입력일 때만 보여준다. 글쓰기의 답 파일에는 입력도 들어간다 |
+| `label` | 실제 입력의 무작위 표본에 사람이 정답을 붙인다. 골든셋이면서 아래 `gold_labels`로도 쓴다 | 로그에 있던 답은 보여주지 않는다. 글은 저장하지 않는다 |
+| `compare` | 두 후보의 답을 가린 채 보여주고 "어느 쪽이 나은가"만 묻는다 | 언제 멈춰도 결과가 유효하다. 70:30이면 승패가 난 쌍이 60개쯤, 60:40이면 280개쯤 필요하다 |
 
-`score`는 두 종류의 셋 모두에서 후보를 돌려 봅니다. 후보는 모델 하나, 또는 모델에 직접 쓴 시스템 프롬프트 파일을 붙인 것입니다.
+글쓰기(초안, 상담 답변)는 위의 라우터로 후보를 구분할 수 없으므로 `compare`로 사람이 정합니다. 직접 만든 답 파일도 쓸 수 있습니다. 한 줄에 `id`, `input`, `output`을 담은 JSON 하나씩이면 됩니다.
 
-```bash
-rubricless score router.yaml router.eval.jsonl ollama:qwen3:8b anthropic:MODEL@prompt-v5.txt
-rubricless score router.yaml logs.jsonl anthropic:MODEL@prompt-v5.txt --gold runs/gold-ID.json   # 실제 입력, 로그에 있던 답과 나란히
-```
-
-가장 나은 후보보다 뚜렷하게 나쁜 후보를 표시하고, 나머지는 "not told apart"(구분되지 않음)라고 답합니다. 정답을 단 banking77 문의 100건으로 확인했을 때, 20%p쯤 뒤진 후보는 81~95%의 표본에서 잡아냈고 4%p 이내인 후보를 잘못 표시한 경우는 1% 이하였습니다. 정확도(%)는 실제 입력일 때만 보여줍니다. 글쓰기면 후보마다 답을 저장하고 이어서 실행할 `compare` 명령을 알려줍니다. 받은 답은 보관하므로 다시 실행하면 빠진 것만 묻습니다. 글쓰기의 답 파일에는 입력도 들어갑니다.
-
-## 로그가 아직 없거나, 정답이 하나로 정해지지 않는다면
-
-출시 전에는 참고할 피드백이 없습니다. 초안이나 상담 답변처럼 자유롭게 쓰는 글은 위의 라우터로 후보를 구분할 수도 없습니다. 이때는 `rubricless compare`로 사람이 직접 정합니다. 두 후보의 답을 어느 쪽인지 알려주지 않고 나란히 보여주고, "어느 쪽이 나은가?" 하나만 묻습니다.
-
-```bash
-rubricless compare prompt-v4.jsonl prompt-v5.jsonl            # 이 컴퓨터에서만 열리는 화면을 띄움
-rubricless compare prompt-v4.jsonl prompt-v5.jsonl --report   # 지금까지의 결과
-```
-
-파일은 한 줄에 `id`, `input`, `output`을 담은 JSON 하나씩이고, `id`로 짝을 짓습니다. 고른 내용은 바로 저장되어 중간에 멈췄다 이어갈 수 있으며, 레코드 id만 남기고 글은 저장하지 않습니다. 구간은 언제 멈춰도 유효하고, 성급하게 승자를 정하는 대신 "아직 모른다"고 답합니다. 70:30으로 갈리면 승패가 난 쌍이 60개쯤, 60:40이면 280개쯤 필요합니다. 답이라고 할 수 없는 출력은 따로 표시할 수 있고, 패배로 세면서 개수도 보여줍니다.
-
-## 사용법
+## 사용법: 운영 로그로 비교하기
 
 ```python
 from rubricless import (Candidate, Evaluator, KNNEstimator, LogRecord,
@@ -172,7 +169,7 @@ estimator = LLMInContextEstimator(client)   # 응답 파싱 실패 시 KNN으로
 | `propensity` | 선택 | 로깅 정책이 이 출력을 고를 확률. 교란 보정에 필요 |
 | `confidence`, `trace` | 선택 | 모델 confidence, 에이전트의 단계별 기록 |
 
-전체 명세: [docs/design.md](docs/design.md#4-데이터-계약-로그-스키마-v1)
+전체 명세: [docs/design.md](docs/design.md#4-데이터-계약-로그-스키마-v1-11)
 
 ## 추정기
 
@@ -188,7 +185,7 @@ class Estimator(Protocol):
 | --- | --- | --- |
 | `KNNEstimator` | 사용 가능 | 오프라인 기준선. 가까운 입력 중 같은 출력을 낸 로그의 보상. 단독으로는 편향이 있어 PPI와 함께 사용 |
 | `LLMInContextEstimator` | 사용 가능, 실제 API 검증 전 | 로그 예시를 컨텍스트로 넣고 새 보상 예측 |
-| 피드백 유도 judge | 예정 | 고친 출력과 그대로 쓴 출력의 차이에서 기준 추출 |
+| 피드백 유도 judge | 보류 | 사람의 선택에서 기준을 추출. [실험](docs/experiments/helpsteer2-concept.md)에서 단순한 방법보다 낫다는 증거가 없었음 |
 | PFN-OPE | 예정 | 사전학습된 amortized OPE 추정기 |
 
 ## 로드맵
@@ -196,8 +193,8 @@ class Estimator(Protocol):
 | 단계 | 범위 | 다음 단계 게이트 |
 | --- | --- | --- |
 | **0. 기반** ✅ | 패키지 구조, 로그 스키마 v1, 테스트 | 데모 회귀 테스트 통과 |
-| **1. 분류 MVP** | PPI 보정, 배포 게이트, `rubricless diff`, 실제 API 검증 | 실제 태스크 1개에서 후보 5개 이상으로 순위 일치 τ ≥ 0.6, A/A 테스트 통과 |
-| **2. 두 번째 태스크** | 신호 어댑터, 생성 태스크, 피드백 유도 judge | **엔진 수정 없이** 새 태스크 연결 |
+| **1. 분류 MVP** (진행 중) | PPI 보정 ✅, 초기 단계 명령(`generate`, `score`, `label`, `compare`) ✅, 배포 게이트, `rubricless diff`, 실제 API 검증 | 실제 태스크 1개에서 후보 5개 이상으로 순위 일치 τ ≥ 0.6, A/A 테스트 통과 |
+| **2. 두 번째 태스크** | 로그 소스 플러그인, 글쓰기의 운영 비교(채택·수정·폐기 비율) | **엔진 수정 없이** 새 태스크 연결 |
 | **3. 공개와 확장** | PyPI v0.1, 공개 벤치마크, 에이전트, PFN-OPE | — |
 
 미해결 설계 과제는 [docs/design.md 8장](docs/design.md#8-미해결-설계-과제)에서 관리합니다.

@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <strong>Rubric-free LLM evaluation from production feedback.</strong><br>
-  Let your users' corrections, escalations and edits define "good" — not a rubric that goes stale.
+  <strong>LLM evaluation from production feedback, without a detailed rubric.</strong><br>
+  Start from one short file; from then on your users' corrections, escalations and edits define "good".
 </p>
 
 <p align="center">
@@ -32,6 +32,13 @@ Most LLM evaluation starts with a rubric: someone writes detailed criteria, labe
 
 rubricless moves the criteria somewhere else: into the **feedback your system already collects** — a person overriding an output, escalating a ticket, rewriting a draft, or accepting it as is. Candidate prompts and models are compared offline against these logs, and the evaluator is never refitted when candidates or the reward definition change.
 
+Before there is any feedback, you write one short file per agent and screen candidates on an eval set made from it.
+
+| | One right answer (classification, extraction) | No single right answer (drafts, support replies) |
+| --- | --- | --- |
+| **Before launch** | `generate` → `score` | `generate` → `score` → `compare` |
+| **In production** | `label` 100 inputs → `score --gold`, and `Evaluator` with the logs | `score` → `compare` on real messages; comparing accept and edit rates is planned |
+
 The approach builds on off-policy evaluation (OPE), in particular the setting of [PFN-OPE](https://arxiv.org/abs/2610.10848), and corrects its estimates with a small, continuously refreshed gold set.
 
 ## How it works
@@ -51,7 +58,7 @@ For every candidate output, the judgment router assigns a reward in a fixed orde
 
 Only step 4 needs a model, and only on the slice where candidates disagree with production. Each candidate is compared with production as a paired difference on the same records (`delta_ci95`), and an A/A test checks that a candidate as good as production does not look better. That raw difference carries estimator bias, so pass `gold_labels` (correct outputs for a random draw of logged records) to get the bias-corrected `ppi` delta, whose interval includes estimator error; release decisions should use only this one. A small gold set also checks whether the estimator ranks candidates correctly. Every run is saved as a manifest whose `run_id` is a hash of all its inputs (log contents, reward definition, estimator, constraints, candidates, sampling, code version); results are not hashed, and the registry refuses to save different results under the same `run_id`.
 
-The only things a person defines are **a few signal weights** and **a minimal set of hard constraints**.
+The only things a person defines are **a few signal weights**, **a minimal set of hard constraints** and, at the start, **one short rubric file**.
 
 ## Quickstart
 
@@ -68,48 +75,38 @@ The demo compares three candidates on 1,500 synthetic support-ticket logs, then 
 
 ## Starting a new agent
 
-Describe the agent in one short file:
+With no production logs yet, start from **one short rubric file**. It is not a detailed scoring sheet: only what the agent does and its labels (for free text, three to five principles that must hold).
 
 ```yaml
+# router.yaml
 agent: support ticket router
-description: Sends online shop messages to the right team.
-output:                      # fixed labels; write `output: text` for free-form replies
-  shipping: where is it, delays, address changes
-  refund: refunds, returns, exchanges
+description: Sends messages from online shop customers to the right team.
+output:                      # fixed labels; for free-form replies write `output: text` and `principles:`
+  shipping: delivery status, delays, address changes. Pickup of returned goods is refund
+  refund: refunds, returns, exchanges, including pickup of returned goods
   other: anything else
 ```
 
 ```bash
 pip install -e ".[yaml]"
-rubricless generate router.yaml --client anthropic:MODEL   # writes router.eval.jsonl
-rubricless label router.yaml logs.jsonl                    # a person labels 100 real inputs, one per screen
+rubricless generate router.yaml --client anthropic:MODEL                       # eval set: router.eval.jsonl
+rubricless score router.yaml router.eval.jsonl ollama:qwen3:8b ollama:qwen3:8b@v2.txt
+rubricless label router.yaml logs.jsonl                                        # after launch: a person labels 100 real inputs
+rubricless score router.yaml logs.jsonl ollama:qwen3:8b --gold runs/gold-ID.json
 ```
 
-`generate` writes messages for every label, before any real input exists. In [our banking77 test](docs/experiments/golden-set-banking77.md) such a set put clearly different candidates in the right order, but it could not separate close ones and its accuracy numbers were off by up to 16 points: use it to drop clearly worse candidates, not as a score. Use a writer model that is not itself a candidate. For `output: text` it writes the messages only, half of them situations that strain the optional `principles`; judge the candidates' answers with `compare` below. The client can also be `openai:`, `ollama:` or `claude-code:` (your own Claude Code login, for personal use).
+The **[getting started guide](docs/guide.en.md)** covers how to write the rubric, a prompt that lets an LLM draft it, how to check the generated set, and how to choose a candidate.
 
-`label` draws real inputs at random and never shows the logged output, because people follow an answer they can see. The result is a golden set and also the `gold_labels` used below. Labels are saved with record ids but no texts.
+| Command | What it does | Good to know |
+| --- | --- | --- |
+| `generate` | makes a first eval set from the rubric file: messages with labels, or messages only for free text | for dropping clearly worse candidates; in [our test](docs/experiments/golden-set-banking77.md) its accuracy numbers were off by up to 16 points |
+| `score` | runs candidates and marks those clearly worse than the best one; for free text it collects answers for `compare` | shows percentages only for real inputs; free-text answer files include the inputs |
+| `label` | a person labels a random draw of real inputs; the result is a golden set and the `gold_labels` used below | never shows the logged output, never saves texts |
+| `compare` | shows two candidates' answers blind and asks only "which is better?" | valid whenever you stop; about 60 decided pairs settle 70:30, about 280 settle 60:40 |
 
-`score` runs candidates on either kind of set. A candidate is a model, or a model with your own system prompt in a file:
+The router above cannot tell candidates apart on free text (drafts, support replies), so a person decides with `compare`. It also takes your own answer files: one JSON object per line with `id`, `input` and `output`.
 
-```bash
-rubricless score router.yaml router.eval.jsonl ollama:qwen3:8b anthropic:MODEL@prompt-v5.txt
-rubricless score router.yaml logs.jsonl anthropic:MODEL@prompt-v5.txt --gold runs/gold-ID.json   # real inputs, next to the logged output
-```
-
-It marks the candidates that are clearly worse than the best one and says "not told apart" for the rest. In a check with 100 labeled banking77 messages, candidates about 20 points behind were caught in 81–95% of draws and ones within 4 points were wrongly marked in at most 1%. Percentages are shown only for real inputs. For free text it saves each candidate's answers and prints the `compare` command to run next. Answers are kept, so a rerun asks only for what is missing; for free text those files include the inputs.
-
-## No logs yet, or no single right answer?
-
-Before launch there is no feedback to learn from, and for free-form text (drafts, support replies) the router above cannot tell candidates apart. `rubricless compare` lets a person decide instead: it shows two candidates' answers side by side without saying which is which, and asks one question, "which is better?"
-
-```bash
-rubricless compare prompt-v4.jsonl prompt-v5.jsonl            # opens a page on this computer only
-rubricless compare prompt-v4.jsonl prompt-v5.jsonl --report   # result so far
-```
-
-Each file has one JSON object per line with `id`, `input` and `output`; records are matched on `id`. Choices are saved as you go, with record ids but no texts, so you can stop and resume. The interval stays valid whenever you stop, and the report says "not known yet" rather than naming a winner too early. Expect roughly 60 decided pairs to settle a 70:30 preference and about 280 for 60:40. An output that is not an answer at all can be marked as such: it counts as a loss and is reported separately.
-
-## Usage
+## Usage: comparing on production logs
 
 ```python
 from rubricless import (Candidate, Evaluator, KNNEstimator, LogRecord,
@@ -172,7 +169,7 @@ The schema is the project's public contract. Any service that writes these field
 | `propensity` | optional | probability the logging policy chose this output; required for confounding correction |
 | `confidence`, `trace` | optional | model confidence; per-step records for agents |
 
-Full specification: [docs/design.md](docs/design.md#4-데이터-계약-로그-스키마-v1).
+Full specification: [docs/design.md](docs/design.md#4-데이터-계약-로그-스키마-v1-11).
 
 ## Estimators
 
@@ -188,7 +185,7 @@ class Estimator(Protocol):
 | --- | --- | --- |
 | `KNNEstimator` | available | offline baseline; nearest inputs that logged the same output. Biased on its own; use with PPI |
 | `LLMInContextEstimator` | available, not yet validated on real APIs | logged examples in context, predicts the new reward |
-| Feedback-derived judge | planned | extracts criteria from edited vs. accepted outputs |
+| Feedback-derived judge | on hold | extracts criteria from people's choices; [our experiments](docs/experiments/helpsteer2-concept.md) gave no evidence that it beats simple methods |
 | PFN-OPE | planned | pretrained amortized OPE estimator |
 
 ## Roadmap
@@ -196,8 +193,8 @@ class Estimator(Protocol):
 | Phase | Scope | Gate to the next phase |
 | --- | --- | --- |
 | **0. Foundation** ✅ | package layout, log schema v1, tests | demo regression test passes |
-| **1. Classification MVP** | PPI calibration, release gate, `rubricless diff`, real API validation | rank agreement τ ≥ 0.6 on one real task with ≥ 5 candidates, and the A/A test passes |
-| **2. Second task** | signal adapters, generation tasks, feedback-derived judge | a new task plugs in **without engine changes** |
+| **1. Classification MVP** (in progress) | PPI calibration ✅, early-stage commands (`generate`, `score`, `label`, `compare`) ✅, release gate, `rubricless diff`, real API validation | rank agreement τ ≥ 0.6 on one real task with ≥ 5 candidates, and the A/A test passes |
+| **2. Second task** | log source plugins, production comparison for free text (accept, edit and discard rates) | a new task plugs in **without engine changes** |
 | **3. Release & extend** | v0.1 on PyPI, public benchmark, agents, PFN-OPE | — |
 
 Open design questions are tracked in [docs/design.md §8](docs/design.md#8-미해결-설계-과제).

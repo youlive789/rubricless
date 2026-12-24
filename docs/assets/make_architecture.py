@@ -2,7 +2,7 @@
 
     python docs/assets/make_architecture.py
 
-Boxes with dashed borders are planned (not implemented yet).
+Boxes with dashed borders are not implemented (planned or on hold).
 """
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -23,13 +23,13 @@ TEXT = {
         "llm": ("LLM judge", "log examples in context"),
         "fb": ("Feedback-derived judge", "criteria from edits"),
         "pfn": ("PFN-OPE", "pretrained estimator"),
-        "queue": ("Label queue", "disagreements first"),
-        "gold": ("Gold set", "small, kept fresh"),
+        "queue": ("Labeling by people", "random draw · disagreements"),
+        "gold": ("Gold labels", "PPI uses the random draw only"),
         "calib": ("Calibration", "rank agreement · PPI"),
         "dash": ("Dashboard", "trends · drift alerts"),
         "reg": ("Run registry", "run_id = hash of versions"),
         "gate": ("Release gate", "pass · hold · more labels"),
-        "legend": "planned",
+        "legend": "not built",
     },
     "ko": {
         "logs": ("운영 로그", "입력 · 출력 · 피드백 신호"),
@@ -41,13 +41,13 @@ TEXT = {
         "llm": ("LLM judge", "로그 예시를 컨텍스트로"),
         "fb": ("피드백 유도 judge", "고친 출력에서 기준 추출"),
         "pfn": ("PFN-OPE", "사전학습 평가기"),
-        "queue": ("라벨링 큐", "갈린 건 우선"),
-        "gold": ("정답 셋", "소량, 계속 갱신"),
+        "queue": ("사람의 라벨링", "무작위 표본 · 갈린 건"),
+        "gold": ("정답 라벨", "PPI에는 무작위 표본만"),
         "calib": ("보정", "순위 일치 · PPI"),
         "dash": ("대시보드", "추세 · 드리프트 경보"),
         "reg": ("실행 레지스트리", "run_id = 버전 해시"),
         "gate": ("배포 게이트", "통과 · 보류 · 추가 라벨"),
-        "legend": "예정",
+        "legend": "미구현",
     },
 }
 

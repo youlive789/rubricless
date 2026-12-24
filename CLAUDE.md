@@ -4,7 +4,7 @@ Guidance for Claude Code working in this repository.
 
 ## What this is
 
-rubricless: rubric-free LLM evaluation. Criteria come from production feedback signals in logs, not hand-written rubrics. Read `docs/design.md` before any design change — it is the source of truth (Korean). Roadmap and open tasks: `docs/design.md` §8–9.
+rubricless: LLM evaluation without a detailed rubric. Criteria come from production feedback signals in logs; before launch, one short rubric file per agent (`docs/guide.en.md`) makes the first eval set. Read `docs/design.md` before any design change — it is the source of truth (Korean). Roadmap and open tasks: `docs/design.md` §8–9.
 
 ## Commands
 
@@ -53,8 +53,9 @@ rubricless compare a.jsonl b.jsonl   # blind comparison page (id, input, output)
 
 ## Docs
 
+- `docs/guide.ko.md` and `docs/guide.en.md` (writing the rubric file, then generate → score/compare → label) are kept in sync too; the README only summarises them.
 - `README.md` (English) and `README.ko.md` (Korean) are kept in sync: change both together.
-- Architecture images are generated: edit `docs/assets/make_architecture.py`, then run it to rewrite `architecture.{en,ko}.svg`. Dashed boxes mean "planned"; update them as features land.
+- Architecture images are generated: edit `docs/assets/make_architecture.py`, then run it to rewrite `architecture.{en,ko}.svg`. Dashed boxes mean "not built" (planned or on hold); update them as features land.
 
 ## Notes
 

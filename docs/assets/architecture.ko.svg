@@ -22,9 +22,9 @@
 <rect x="705" y="268" width="195" height="72" rx="10" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5" stroke-dasharray="6 5"/><text x="802.5" y="301.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">PFN-OPE</text><text x="802.5" y="321.0" text-anchor="middle" font-size="12.5" fill="#6B7280">사전학습 평가기</text>
 <path d="M170 360V398" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
 <path d="M790 360V398" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
-<rect x="40" y="400" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="170.0" y="429.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">라벨링 큐</text><text x="170.0" y="449.0" text-anchor="middle" font-size="12.5" fill="#6B7280">갈린 건 우선</text>
+<rect x="40" y="400" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="170.0" y="429.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">사람의 라벨링</text><text x="170.0" y="449.0" text-anchor="middle" font-size="12.5" fill="#6B7280">무작위 표본 · 갈린 건</text>
 <path d="M300 432H348" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
-<rect x="350" y="400" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="480.0" y="429.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">정답 셋</text><text x="480.0" y="449.0" text-anchor="middle" font-size="12.5" fill="#6B7280">소량, 계속 갱신</text>
+<rect x="350" y="400" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="480.0" y="429.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">정답 라벨</text><text x="480.0" y="449.0" text-anchor="middle" font-size="12.5" fill="#6B7280">PPI에는 무작위 표본만</text>
 <path d="M610 432H658" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
 <rect x="660" y="400" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="790.0" y="429.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">보정</text><text x="790.0" y="449.0" text-anchor="middle" font-size="12.5" fill="#6B7280">순위 일치 · PPI</text>
 <path d="M790 464V494" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
@@ -34,5 +34,5 @@
 <path d="M350 528H302" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
 <rect x="40" y="496" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5" stroke-dasharray="6 5"/><text x="170.0" y="525.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">대시보드</text><text x="170.0" y="545.0" text-anchor="middle" font-size="12.5" fill="#6B7280">추세 · 드리프트 경보</text>
 <rect x="40" y="580" width="28" height="14" rx="3" fill="none" stroke="#6B7280" stroke-width="1.5" stroke-dasharray="4 3"/>
-<text x="76" y="592" font-size="12.5" fill="#6B7280">예정</text>
+<text x="76" y="592" font-size="12.5" fill="#6B7280">미구현</text>
 </svg>
