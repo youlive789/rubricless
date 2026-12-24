@@ -1,9 +1,10 @@
-"""Command line: `rubricless demo`, `rubricless schema`, `rubricless runs`."""
+"""Command line: `rubricless demo`, `schema`, `runs`, `compare`."""
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from .registry import RunRegistry
 
@@ -21,6 +22,34 @@ def main(argv: list[str] | None = None) -> int:
     p_runs = sub.add_parser("runs", help="list saved runs")
     p_runs.add_argument("--runs-dir", default="runs")
 
+    p_gen = sub.add_parser("generate", help="write a first eval set from an agent file, before real inputs exist")
+    p_gen.add_argument("agent", help="YAML or JSON file with agent, description, output")
+    p_gen.add_argument("--client", required=True, metavar="PROVIDER:MODEL",
+                       help="anthropic:, openai:, ollama: or claude-code: and a model; best one that is not a candidate")
+    p_gen.add_argument("--n", type=int, help="messages (default: 100, or 4 per label if more; 50 for free text)")
+    p_gen.add_argument("--out", help="JSONL file to write (default: <agent file>.eval.jsonl)")
+
+    p_lab = sub.add_parser("label", help="give the right labels for a random draw of real inputs")
+    p_lab.add_argument("agent", help="YAML or JSON file with agent, description, output")
+    p_lab.add_argument("inputs", help="JSONL file with id, input; logs in the rubricless schema work as they are")
+    p_lab.add_argument("--n", type=int, default=100, help="how many to draw; a larger number continues the same draw")
+    p_lab.add_argument("--runs-dir", default="runs", help="where labels are saved (record ids only, no texts)")
+    p_lab.add_argument("--report", action="store_true", help="only print the result so far")
+
+    p_score = sub.add_parser("score", help="run candidates on a set: count right answers, or collect free text for compare")
+    p_score.add_argument("agent", help="YAML or JSON file with agent, description, output")
+    p_score.add_argument("inputs", help="JSONL file from `generate`, or real inputs together with --gold")
+    p_score.add_argument("candidates", nargs="+", metavar="PROVIDER:MODEL[@PROMPT_FILE]",
+                         help="e.g. ollama:qwen3:8b or anthropic:MODEL@v5.txt; without a file the agent file is the prompt")
+    p_score.add_argument("--gold", help="gold-*.json file written by `rubricless label` for the same inputs")
+    p_score.add_argument("--runs-dir", default="runs", help="where answers are kept; free-text ones include the inputs")
+
+    p_cmp = sub.add_parser("compare", help="pick the better of two candidates' answers without seeing which is which")
+    p_cmp.add_argument("a", help="JSONL file with id, input, output")
+    p_cmp.add_argument("b", help="the other candidate's answers to the same ids")
+    p_cmp.add_argument("--runs-dir", default="runs", help="where choices are saved (record ids only, no texts)")
+    p_cmp.add_argument("--report", action="store_true", help="only print the result so far")
+
     args = parser.parse_args(argv)
     if args.cmd == "demo":
         from .demo import run_demo
@@ -34,6 +63,62 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "runs":
         for run_id in RunRegistry(args.runs_dir).list():
             print(run_id)
+    elif args.cmd == "generate":
+        from .agent import load_agent
+        from .clients import make_client
+        from .generate import generate
+
+        out = Path(args.out or Path(args.agent).with_suffix(".eval.jsonl"))
+        try:
+            if out.exists():
+                raise ValueError(f"{out} exists; choose another --out")
+            if args.n is not None and args.n < 1:
+                raise ValueError("--n must be at least 1")
+            spec = load_agent(args.agent)
+            rows = generate(spec, make_client(args.client, max_tokens=8000), args.n)
+        except (OSError, ValueError, RuntimeError, ImportError) as e:
+            parser.error(str(e))
+        with out.open("w", encoding="utf-8") as f:
+            f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+        print(f"{len(rows)} messages written to {out}")
+        if spec.labels:
+            counts = {x: sum(r["expected"] == x for r in rows) for x in spec.labels}
+            short = [x for x, k in counts.items() if k < max(counts.values())]
+            if short:
+                print(f"fewer than the others for: {', '.join(short)}")
+            print("Use it to drop clearly worse candidates. Its accuracy numbers are not real ones.")
+    elif args.cmd == "label":
+        from .agent import load_agent
+        from .label import Labeling, format_result, run
+
+        try:
+            labeling = Labeling(load_agent(args.agent), args.inputs, args.n, args.runs_dir)
+        except (OSError, ValueError) as e:
+            parser.error(str(e))
+        if not args.report:
+            run(labeling)
+        labeling.write_gold()
+        print(format_result(labeling.result()))
+    elif args.cmd == "score":
+        from .agent import load_agent
+        from .score import format_result, make_candidate, score
+
+        try:
+            spec = load_agent(args.agent)
+            result = score(spec, args.inputs, [make_candidate(c, spec) for c in args.candidates], args.gold, args.runs_dir)
+        except (OSError, ValueError, RuntimeError, ImportError) as e:
+            parser.error(str(e))
+        print(format_result(result))
+    elif args.cmd == "compare":
+        from .compare import Comparison, format_result, run
+
+        try:
+            comparison = Comparison(args.a, args.b, args.runs_dir)
+        except (OSError, ValueError) as e:
+            parser.error(str(e))
+        if not args.report:
+            run(comparison)
+        print(format_result(comparison.result()))
     return 0
 
 

@@ -1,0 +1,181 @@
+"""Run candidates on a set of inputs: count right answers, or collect free text for `rubricless compare`.
+
+Answers are kept, so a rerun asks only for what is missing. A candidate is called worse than the
+best one only by an exact paired test corrected for the number of pairs; everything else is "not told apart".
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from math import comb, sqrt
+from pathlib import Path
+from typing import Optional, Sequence
+
+from . import __version__
+from .agent import AgentSpec
+from .candidate import INVALID, Candidate, parse_label
+from .clients import make_client
+from .utils import read_rows, stable_hash
+
+WORKERS = 4
+# In a row: a refused message must not block the rest, but a used-up plan or a wrong key must stop.
+# ponytail: five messages that a model always refuses still block a rerun; add a skip option if that happens
+MAX_FAILED = 5
+LOGGED = "(logged output)"
+
+
+def default_prompt(spec: AgentSpec) -> str:
+    lines = [f"You are this agent: {spec.agent}. {spec.description}"]
+    if spec.labels:
+        lines += ["Classify the user's message."] + [f"- {x}: {d}" for x, d in spec.labels.items() if d]
+    else:
+        lines += ["Reply to the user's message."] + (["Principles:"] if spec.principles else []) + [f"- {p}" for p in spec.principles]
+    return "\n".join(lines)
+
+
+def make_candidate(text: str, spec: AgentSpec) -> Candidate:
+    """`PROVIDER:MODEL`, or `PROVIDER:MODEL@prompt.txt` to use your own system prompt."""
+    model, _, path = text.partition("@")
+    prompt = Path(path).read_text(encoding="utf-8-sig").strip() if path else default_prompt(spec)
+    return Candidate(model + (f"@{Path(path).stem}" if path else ""), system_prompt=prompt,
+                     client=make_client(model, max_tokens=300 if spec.labels else 8000))
+
+
+def collect(cand: Candidate, rows: dict[str, str], ask: Sequence[str], file: Path, labels: list[str]) -> dict[str, str]:
+    """{id: raw reply} for the ids in `ask`. Label tasks keep no input texts; `compare` needs them for free text."""
+    kept = read_rows(file, "output", "hash") if file.exists() else {}
+    fresh = {i: r for i, r in kept.items() if i in rows and r["hash"] == stable_hash(rows[i])}
+    if len(fresh) < len(kept):  # inputs changed or left the file
+        file.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in fresh.values()), encoding="utf-8")
+    out = {i: r["output"] for i, r in fresh.items()}
+    todo = [i for i in ask if i not in out]
+    failed = 0
+    pool = ThreadPoolExecutor(WORKERS)
+    try:
+        jobs = {pool.submit(cand.raw_predict, rows[i], labels or None): i for i in todo}
+        with file.open("a", encoding="utf-8") as f:
+            for done, job in enumerate(as_completed(jobs), 1):
+                i = jobs[job]
+                try:
+                    out[i] = job.result()
+                    if not isinstance(out[i], str):
+                        raise ValueError("empty reply")
+                except Exception as e:  # every SDK has its own error types
+                    out.pop(i, None)
+                    failed += 1
+                    if failed >= MAX_FAILED or (done == len(todo) and not out):
+                        raise RuntimeError(f"{cand.name}: {failed} calls failed in a row, stopped. Finished answers are kept; "
+                                           f"run the same command to continue. Last error: {e}") from e
+                    continue
+                failed = 0
+                f.write(json.dumps({"id": i, "hash": stable_hash(rows[i]), **({} if labels else {"input": rows[i]}),
+                                    "output": out[i]}, ensure_ascii=False) + "\n")
+                f.flush()
+                if done % 25 == 0 or done == len(todo):
+                    print(f"  {cand.name}: {done}/{len(todo)}", file=sys.stderr, flush=True)
+    finally:
+        pool.shutdown(cancel_futures=True)  # a stop must not send the rest
+    return {i: out[i] for i in ask if i in out}
+
+
+def paired_p(a: Sequence[bool], b: Sequence[bool]) -> float:
+    """Exact two-sided sign test on the records where exactly one of the two is right (McNemar)."""
+    only_a, only_b = sum(x and not y for x, y in zip(a, b)), sum(y and not x for x, y in zip(a, b))
+    n = only_a + only_b
+    return min(1.0, 2 * sum(comb(n, k) for k in range(max(only_a, only_b), n + 1)) / 2 ** n)
+
+
+def wilson(k: int, n: int) -> tuple[float, float]:
+    z, p = 1.96, k / n
+    d, c, h = 1 + z * z / n, p + z * z / 2 / n, z * sqrt(p * (1 - p) / n + z * z / 4 / n / n)
+    return (c - h) / d, (c + h) / d
+
+
+def score(spec: AgentSpec, inputs: str | Path, candidates: Sequence[Candidate], gold: Optional[str | Path] = None,
+          runs_dir: str | Path = "runs") -> dict:
+    inputs, labels = Path(inputs), list(spec.labels)
+    if len({c.name for c in candidates}) < len(candidates):
+        raise ValueError("two candidates have the same name; give their prompt files different names")
+    data = read_rows(inputs, "input")
+    rows = {i: r["input"] for i, r in data.items()}
+    if not rows:
+        raise ValueError(f"{inputs}: no records")
+    right: dict[str, str] = {}
+    if labels:
+        if gold:
+            right = json.loads(Path(gold).read_text(encoding="utf-8"))
+            if not isinstance(right, dict) or not right:
+                raise ValueError(f"{gold}: needs a JSON object, record id -> label")
+            if missing := [i for i in right if i not in rows]:
+                raise ValueError(f"{len(missing)} labeled ids are not in {inputs}, e.g. {missing[0]!r}")
+        else:
+            right = {i: r.get("expected") for i, r in data.items()}
+            if None in right.values():
+                raise ValueError(f"{inputs}: no `expected` labels; make some with `rubricless label` and pass the file with --gold")
+        if wrong := sorted({str(y) for y in right.values() if y not in labels}):
+            raise ValueError(f"labels that the agent file does not have: {', '.join(wrong[:5])}")
+    elif gold:
+        raise ValueError("this agent writes free text, which has no gold labels")
+    ask = list(right) if labels else list(rows)
+    made = sum(data[i].get("source") == "generated" for i in ask)
+    if labels and 0 < made < len(ask):
+        raise ValueError(f"{inputs} mixes generated and real inputs; score them separately")
+
+    folder = Path(runs_dir) / f"score-{inputs.stem}-{stable_hash(str(inputs.resolve()), 6)}"
+    folder.mkdir(parents=True, exist_ok=True)
+    files = {c.name: folder / (re.sub(r"[^\w.@-]", "-", c.name) + f"-{c.version[:6]}.jsonl") for c in candidates}
+    replies = {c.name: collect(c, rows, ask, files[c.name], labels) for c in candidates}
+    # the same records for everyone, or a candidate would gain from the ones it failed on
+    used = [i for i in ask if all(i in r for r in replies.values())]
+    if not used:
+        raise RuntimeError("no record was answered by every candidate; run the same command to try again")
+    writers = {data[i].get("writer") or "" for i in ask}
+    result = {
+        "agent": spec.agent, "version": __version__, "n": len(used), "generated": bool(made),
+        "set_hash": stable_hash([[i, rows[i], right.get(i)] for i in sorted(used)]),
+        "no_reply": {n: len(ask) - len(r) for n, r in replies.items() if len(r) < len(ask)},
+        "wrote_the_set": [c.name for c in candidates if any(f":{getattr(c.client, 'model', None)}:" in w + ":" for w in writers)],
+        "candidates": {c.name: {"version": c.version, "client": getattr(c.client, "name", None), "prompt": c.system_prompt,
+                                "answers": str(files[c.name])} for c in candidates},
+    }
+    if labels:
+        outputs = {n: {i: parse_label(r[i], labels) for i in used} for n, r in replies.items()}
+        if gold and all(isinstance(data[i].get("output"), str) for i in used):
+            outputs[LOGGED] = {i: data[i]["output"] for i in used}
+        hits = {n: [o[i] == right[i] for i in used] for n, o in outputs.items()}
+        best = max(hits, key=lambda n: sum(hits[n]))
+        pairs = len(hits) * (len(hits) - 1) // 2  # the best is picked after looking, so every pair counts
+        result["best"] = best
+        result["scores"] = {n: {"right": sum(h), "unreadable": sum(x == INVALID for x in outputs[n].values()),
+                                "worse_than_best": n != best and paired_p(h, hits[best]) * pairs < 0.05} for n, h in hits.items()}
+    (folder / f"result-{stable_hash([result['set_hash'], sorted(c.version for c in candidates)])}.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    return result
+
+
+def format_result(r: dict) -> str:
+    lines = [f"{r['agent']}: {r['n']} {'generated' if r['generated'] else 'real'} inputs"] if "scores" in r else []
+    if "scores" in r:
+        width = max(map(len, r["scores"]))
+        for name, s in sorted(r["scores"].items(), key=lambda x: -x[1]["right"]):
+            lo, hi = wilson(s["right"], r["n"])
+            lines.append(f"  {name:<{width}}  {s['right']:>4} right" + ("" if r["generated"] else f" = {s['right'] / r['n']:.0%} [{lo:.0%}, {hi:.0%}]")
+                         + (f", {s['unreadable']} unreadable" if s["unreadable"] else "")
+                         + ("  worse than the best" if s["worse_than_best"] else ""))
+        left = [n for n, s in r["scores"].items() if not s["worse_than_best"]]
+        if len(left) > 1:
+            lines.append(f"not told apart: {', '.join(left)}")
+        if r["generated"]:
+            lines.append("Generated inputs: drop the ones marked worse; do not pick a winner or quote these counts as accuracy.")
+    else:
+        files = [c["answers"] for c in r["candidates"].values()]
+        lines += [f"{r['n']} answers from each candidate:"] + [f"  {f}" for f in files]
+        if len(files) > 1:
+            lines += ["let a person choose:"] + [f'  rubricless compare "{files[0]}" "{f}"' for f in files[1:]]
+    for name, k in r["no_reply"].items():
+        lines.append(f"{name} gave no reply to {k} inputs; those are left out for everyone. Run again to retry them.")
+    if r["wrote_the_set"]:
+        lines.append(f"{', '.join(r['wrote_the_set'])} wrote this set and may look better on it than it is")
+    return "\n".join(lines)

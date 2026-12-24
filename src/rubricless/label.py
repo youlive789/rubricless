@@ -1,0 +1,141 @@
+"""A person gives the right label for a random draw of real inputs, one per screen.
+
+The result is a golden set, and also the `gold_labels` that `Evaluator.run` needs to correct
+estimates from logs, which must be a random draw. The logged output is never shown: people
+follow an answer they can see. Files keep record ids and labels only, never the texts.
+"""
+from __future__ import annotations
+
+import json
+import random
+from http.server import HTTPServer
+from pathlib import Path
+from typing import Optional
+
+from . import __version__
+from .agent import AgentSpec
+from .calibration import MIN_LABELS_PER_CLASS
+from .utils import read_rows, stable_hash
+from .web import local_server, page, serve
+
+UNSURE = "__unsure__"
+
+
+class Labeling:
+    def __init__(self, spec: AgentSpec, inputs: str | Path, n: int = 100, out_dir: str | Path = "runs"):
+        if not spec.labels:
+            raise ValueError("this agent writes free text, which has no single right answer; use `rubricless compare`")
+        if n < 1:
+            raise ValueError("n must be at least 1")
+        rows = {i: r for i, r in read_rows(inputs, "input").items() if r.get("signal_status") != "pending"}
+        if not rows:
+            raise ValueError(f"{inputs}: no settled records")
+        self.spec, self.rows = spec, rows
+        # n is not part of the id: a larger n continues the same draw
+        self.id = stable_hash([sorted(spec.labels), [[i, rows[i]["input"]] for i in sorted(rows)]])
+        order = sorted(rows)
+        random.Random(self.id).shuffle(order)
+        self.draw = order[:n]
+        self.file = Path(out_dir) / f"label-{self.id}.jsonl"
+        self.gold_file = Path(out_dir) / f"gold-{self.id}.json"
+        self.answers: dict[str, str] = {}
+        if self.file.exists():
+            for line in self.file.read_text(encoding="utf-8").split("\n"):
+                row = json.loads(line) if line else {}
+                if "label" in row:
+                    self.answers[row["id"]] = row["label"]  # the last answer counts
+
+    def save(self, n: int, label: str, seconds: float = 0) -> None:
+        if (label != UNSURE and label not in self.spec.labels) or not 0 <= n < len(self.draw):
+            raise ValueError(f"unknown label {label!r} or record {n}")
+        rows = [{"id": self.draw[n], "label": label, "seconds": seconds}]
+        if not self.file.exists():
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            rows.insert(0, {"labeling": self.id, "agent": self.spec.agent, "version": __version__})
+        with self.file.open("a", encoding="utf-8") as f:
+            f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+        self.answers[self.draw[n]] = label
+
+    def gold_labels(self) -> dict[str, str]:
+        """{record id: right label}, for `Evaluator.run(gold_labels=...)`."""
+        return {i: self.answers[i] for i in self.draw if self.answers.get(i, UNSURE) != UNSURE}
+
+    def write_gold(self) -> None:
+        if gold := self.gold_labels():
+            self.gold_file.write_text(json.dumps(gold, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    def result(self) -> dict:
+        gold = self.gold_labels()
+        done = sum(i in self.answers for i in self.draw)
+        logged = [self.rows[i]["output"] == y for i, y in gold.items() if isinstance(self.rows[i].get("output"), str)]
+        return {"id": self.id, "agent": self.spec.agent, "labeled": len(gold), "unsure": done - len(gold),
+                "left": len(self.draw) - done, "pool": len(self.rows),
+                "logged_right": sum(logged), "logged_wrong": len(logged) - sum(logged), "gold_file": str(self.gold_file)}
+
+
+def format_result(r: dict) -> str:
+    lines = [f"label {r['id']} ({r['agent']}): {r['labeled']} labeled, {r['unsure']} unsure, {r['left']} left"]
+    right, wrong = r["logged_right"], r["logged_wrong"]
+    if right + wrong:
+        lines.append(f"  the logged output was right in {right} of {right + wrong}")
+        if min(right, wrong) < MIN_LABELS_PER_CLASS:
+            lines.append(f"  correcting estimates from logs needs {MIN_LABELS_PER_CLASS} right and {MIN_LABELS_PER_CLASS} wrong ones: "
+                         "label more with a larger --n")
+    if r["unsure"]:
+        lines.append("  unsure records are left out, so results describe the clearer inputs only")
+    if r["labeled"]:
+        lines.append(f"  gold labels: {r['gold_file']}")
+    return "\n".join(lines)
+
+
+PAGE = page("label", """
+const T=ko?{input:'입력',q:'알맞은 라벨은?',find:'라벨 찾기',unsure:'모르겠음',back:'이전',stop:'그만하기',on:'계속하기',err:'저장하지 못했습니다. 프로그램이 켜져 있는지 확인하고 다시 눌러 주세요.'}
+:{input:'Input',q:'Which label is right?',find:'Find a label',unsure:'Not sure',back:'Back',stop:'Stop',on:'Continue',err:'Not saved. Check that the program is still running and try again.'};
+async function load(n){s=await get('/pair'+(n==null?'':'?n='+n));if(s.done)return result();draw()}
+const go=guard(load);
+const choose=guard(async c=>{const r=await fetch('/save',{method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({n:s.n,label:c,seconds:Math.round((Date.now()-started)/1000)})});if(!r.ok)throw 0;await load()});
+let shown=[];
+function draw(){main.replaceChildren();scrollTo(0,0);started=Date.now();$('pos').textContent=`${s.n+1} / ${s.total}`;$('state').textContent=s.agent;
+ const card=el('section',null,'box');card.append(el('h2',T.input),el('div',s.input,'text'));
+ const all=Object.entries(s.labels),many=all.length>9,list=el('div',null,'row'),find=el('input');
+ const fill=()=>{const q=find.value.trim().toLowerCase().split(/[\\s_]+/);shown=all.filter(([l,d])=>q.every(w=>(l+' '+d).toLowerCase().includes(w))).map(x=>x[0]);
+  list.replaceChildren(...shown.map((l,i)=>{const b=btn(l+(many?'':` (${i+1})`),()=>choose(l),'main'+(s.saved===l?' saved':''));
+   if(s.labels[l]){const d=el('div',s.labels[l]);d.style.cssText='font-weight:400;font-size:14px;color:var(--fg)';b.append(d)}return b}))};
+ find.placeholder=T.find;find.setAttribute('aria-label',T.find);find.style.cssText='font:inherit;padding:8px 12px;width:100%;box-sizing:border-box;margin:10px 0';
+ find.oninput=fill;find.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&shown.length===1)choose(shown[0])};fill();
+ const nav=el('div',null,'row'),back=btn(T.back,()=>go(s.n-1));back.disabled=!s.n;
+ nav.append(btn(T.unsure,()=>choose('__unsure__'),s.saved==='__unsure__'?'saved':''),back,btn(T.stop,guard(result)));
+ const q=el('h2',T.q);q.style.marginTop='16px';main.append(card,q);if(many)main.append(find);main.append(list,nav);if(many)find.focus()}
+async function result(){const r=await get('/result');s=null;main.replaceChildren();$('pos').textContent=$('state').textContent='';
+ const box=el('section',null,'box'),line=x=>box.append(el('div',x));
+ box.append(el('h2',ko?`${r.labeled}건에 정답을 달았습니다`:`${r.labeled} records labeled`));
+ line(ko?`모르겠음 ${r.unsure}건, 남은 것 ${r.left}건`:`${r.unsure} unsure, ${r.left} left`);
+ if(r.logged_right+r.logged_wrong)line(ko?`로그에 있던 답은 ${r.logged_right+r.logged_wrong}건 중 ${r.logged_right}건이 맞았습니다.`:`The logged output was right in ${r.logged_right} of ${r.logged_right+r.logged_wrong}.`);
+ if(r.labeled)line((ko?'정답 파일: ':'Gold labels: ')+r.gold_file);
+ main.append(box);if(r.left){const d=el('div',null,'row');d.append(btn(T.on,()=>go()));main.append(d)}}
+onkeydown=e=>{if(!s||s.done||e.repeat||e.ctrlKey||e.altKey||e.metaKey||Object.keys(s.labels).length>9)return;const l=shown[+e.key-1];if(l)choose(l)};
+go()""")
+
+
+def make_server(labeling: Labeling, port: int = 0) -> HTTPServer:
+    def item(n: Optional[int]) -> dict:
+        x = labeling
+        if n is None:
+            n = next((k for k, i in enumerate(x.draw) if i not in x.answers), len(x.draw))
+        if n >= len(x.draw):
+            return {"done": True}
+        i = x.draw[n]  # the logged output stays on this side
+        return {"n": n, "total": len(x.draw), "agent": x.spec.agent, "input": x.rows[i]["input"],
+                "labels": x.spec.labels, "saved": x.answers.get(i)}
+
+    def result() -> dict:
+        labeling.write_gold()
+        return labeling.result()
+
+    return local_server(PAGE, item, result,
+                        lambda row: labeling.save(int(row["n"]), row["label"], float(row.get("seconds", 0))), port)
+
+
+def run(labeling: Labeling) -> None:
+    serve(make_server(labeling), f"{len(labeling.draw)} of {len(labeling.rows)} records", labeling.file)

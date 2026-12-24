@@ -66,6 +66,49 @@ pytest
 
 데모는 합성 고객 문의 로그 1,500건으로 후보 3개를 비교한 뒤, 보상 정의를 바꿔서 아무것도 재학습하지 않고 다시 순위를 매깁니다.
 
+## 새 에이전트를 시작할 때
+
+에이전트를 짧은 파일 하나로 설명합니다.
+
+```yaml
+agent: 쇼핑몰 문의 분류
+description: 온라인 쇼핑몰 고객 문의를 담당 부서로 보낸다.
+output:                      # 정해진 라벨. 자유롭게 쓰는 글이면 `output: text`
+  배송: 배송 상태, 지연, 주소 변경
+  환불: 환불, 반품, 교환
+  기타: 그 밖의 문의
+```
+
+```bash
+pip install -e ".[yaml]"
+rubricless generate router.yaml --client anthropic:MODEL   # router.eval.jsonl을 만듦
+rubricless label router.yaml logs.jsonl                    # 실제 입력 100건에 사람이 한 화면에 하나씩 정답을 붙임
+```
+
+`generate`는 실제 입력이 없을 때 라벨마다 문의를 만듭니다. [banking77 시험](docs/experiments/golden-set-banking77.md)에서 이렇게 만든 셋은 뚜렷하게 차이 나는 후보의 순서를 맞혔지만, 비슷한 후보는 가리지 못했고 정확도 숫자는 최대 16%p 어긋났습니다. 점수로 쓰지 말고 뚜렷하게 나쁜 후보를 거르는 데 쓰세요. 문의를 만드는 모델은 후보가 아닌 것으로 고르세요. `output: text`면 질문만 만들고, 선택 항목인 `principles`를 적으면 절반은 그 원칙을 지키기 어려운 상황으로 만듭니다. 후보의 답은 아래 `compare`로 고릅니다. `--client`에는 `openai:`, `ollama:`, `claude-code:`(본인의 Claude Code 로그인, 개인 용도)도 쓸 수 있습니다.
+
+`label`은 실제 입력을 무작위로 뽑고, 로그에 있던 답은 보여주지 않습니다. 답이 보이면 사람이 따라가기 때문입니다. 결과는 골든셋이면서 아래에 나오는 `gold_labels`로도 쓰입니다. 레코드 id와 라벨만 저장하고 글은 저장하지 않습니다.
+
+`score`는 두 종류의 셋 모두에서 후보를 돌려 봅니다. 후보는 모델 하나, 또는 모델에 직접 쓴 시스템 프롬프트 파일을 붙인 것입니다.
+
+```bash
+rubricless score router.yaml router.eval.jsonl ollama:qwen3:8b anthropic:MODEL@prompt-v5.txt
+rubricless score router.yaml logs.jsonl anthropic:MODEL@prompt-v5.txt --gold runs/gold-ID.json   # 실제 입력, 로그에 있던 답과 나란히
+```
+
+가장 나은 후보보다 뚜렷하게 나쁜 후보를 표시하고, 나머지는 "not told apart"(구분되지 않음)라고 답합니다. 정답을 단 banking77 문의 100건으로 확인했을 때, 20%p쯤 뒤진 후보는 81~95%의 표본에서 잡아냈고 4%p 이내인 후보를 잘못 표시한 경우는 1% 이하였습니다. 정확도(%)는 실제 입력일 때만 보여줍니다. 글쓰기면 후보마다 답을 저장하고 이어서 실행할 `compare` 명령을 알려줍니다. 받은 답은 보관하므로 다시 실행하면 빠진 것만 묻습니다. 글쓰기의 답 파일에는 입력도 들어갑니다.
+
+## 로그가 아직 없거나, 정답이 하나로 정해지지 않는다면
+
+출시 전에는 참고할 피드백이 없습니다. 초안이나 상담 답변처럼 자유롭게 쓰는 글은 위의 라우터로 후보를 구분할 수도 없습니다. 이때는 `rubricless compare`로 사람이 직접 정합니다. 두 후보의 답을 어느 쪽인지 알려주지 않고 나란히 보여주고, "어느 쪽이 나은가?" 하나만 묻습니다.
+
+```bash
+rubricless compare prompt-v4.jsonl prompt-v5.jsonl            # 이 컴퓨터에서만 열리는 화면을 띄움
+rubricless compare prompt-v4.jsonl prompt-v5.jsonl --report   # 지금까지의 결과
+```
+
+파일은 한 줄에 `id`, `input`, `output`을 담은 JSON 하나씩이고, `id`로 짝을 짓습니다. 고른 내용은 바로 저장되어 중간에 멈췄다 이어갈 수 있으며, 레코드 id만 남기고 글은 저장하지 않습니다. 구간은 언제 멈춰도 유효하고, 성급하게 승자를 정하는 대신 "아직 모른다"고 답합니다. 70:30으로 갈리면 승패가 난 쌍이 60개쯤, 60:40이면 280개쯤 필요합니다. 답이라고 할 수 없는 출력은 따로 표시할 수 있고, 패배로 세면서 개수도 보여줍니다.
+
 ## 사용법
 
 ```python

@@ -1,0 +1,141 @@
+import json
+import random
+import time
+
+import pytest
+
+from rubricless import Candidate
+from rubricless.agent import AgentSpec
+from rubricless.cli import main
+from rubricless.compare import Comparison
+from rubricless.score import LOGGED, format_result, paired_p, score
+
+SPEC = AgentSpec(agent="router", description="d", output=["x", "y"])
+TEXT = AgentSpec(agent="writer", description="d", output="text", principles=["be brief"])
+
+
+class Client:
+    def __init__(self, f, model="m"):
+        self.f, self.model, self.name, self.asked = f, model, f"fake:{model}", []
+
+    def complete(self, system, user):
+        self.asked.append(user)
+        return self.f(user)
+
+
+def cand(name, f, model="m"):
+    return Candidate(name, system_prompt="p", client=Client(f, model))
+
+
+def write(path, rows):
+    path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def made(tmp_path):
+    return write(tmp_path / "a.eval.jsonl", [{"id": f"g{i}", "input": f"secret {i}", "expected": "xy"[i % 2], "source": "generated",
+                                              "writer": "fake:w:max8000"} for i in range(60)])
+
+
+truth = lambda t: "xy"[int(t.split()[1]) % 2]
+
+
+def test_marks_only_clearly_worse_and_reruns_ask_nothing(made, tmp_path):
+    good, near, bad = (cand("good", truth), cand("near", lambda t: "x" if t == "secret 1" else truth(t)),
+                       cand("bad", lambda t: "x", "w"))
+    r = score(SPEC, made, [good, near, bad], runs_dir=tmp_path)
+    assert {n: (s["right"], s["worse_than_best"]) for n, s in r["scores"].items()} == {
+        "good": (60, False), "near": (59, False), "bad": (30, True)}
+    assert r["generated"] and r["wrote_the_set"] == ["bad"]
+    text = format_result(r)
+    assert "%" not in text and "not told apart: good, near" in text  # no accuracy from generated inputs
+    assert score(SPEC, made, [good, near, bad], runs_dir=tmp_path) == r and len(good.client.asked) == 60
+    assert all("secret" not in f.read_text(encoding="utf-8") for f in tmp_path.glob("score-*/*"))
+
+
+def test_equal_candidates_are_rarely_called_worse():
+    rng, false = random.Random(0), 0
+    for _ in range(200):
+        hits = [[rng.random() < 0.7 for _ in range(100)] for _ in range(5)]
+        best = max(hits, key=sum)
+        false += any(paired_p(h, best) * 10 < 0.05 for h in hits if h is not best)
+    assert false <= 0.05 * 200
+
+
+def test_changed_inputs_are_asked_again(made, tmp_path):
+    c = cand("c", truth)
+    score(SPEC, made, [c], runs_dir=tmp_path)
+    rows = [json.loads(x) for x in made.read_text(encoding="utf-8").split("\n")]
+    write(made, [{**rows[0], "input": "secret 100"}, *rows[1:]])
+    score(SPEC, made, [c], runs_dir=tmp_path)
+    assert c.client.asked[60:] == ["secret 100"]
+
+
+def test_failures_leave_the_record_out_for_everyone_or_stop(made, tmp_path):
+    def refuses(t):
+        if t == "secret 3":
+            raise OSError("refused")
+        return truth(t)
+
+    r = score(SPEC, made, [cand("a", refuses), cand("b", truth)], runs_dir=tmp_path)
+    assert r["n"] == 59 and r["no_reply"] == {"a": 1} and r["scores"]["b"]["right"] == 59
+
+    assert score(SPEC, made, [cand("a", refuses), cand("b", truth)], runs_dir=tmp_path) == r  # refused again, still a result
+
+    def limit(t):
+        time.sleep(0.005)
+        if len(c.client.asked) > 20:
+            raise OSError("limit reached")
+        return truth(t)
+
+    c = cand("c", limit)
+    with pytest.raises(RuntimeError, match="limit reached"):
+        score(SPEC, made, [c], runs_dir=tmp_path)
+    assert len(c.client.asked) < 40  # the rest was not sent
+    before = len(c.client.asked)
+    c.client.f = truth
+    assert score(SPEC, made, [c], runs_dir=tmp_path)["n"] == 60
+    assert len(c.client.asked) - before <= 45  # finished answers were kept
+
+
+def test_gold_from_label_scores_real_inputs_next_to_the_logged_output(tmp_path):
+    logs = write(tmp_path / "logs.jsonl", [{"id": i, "input": f"q {i}", "output": "x"} for i in range(80)])
+    gold = tmp_path / "gold.json"
+    gold.write_text(json.dumps({str(i): "xy"[i % 2] for i in range(40)}), encoding="utf-8")
+    c = cand("new", truth)
+    r = score(SPEC, logs, [c], gold, tmp_path)
+    assert len(c.client.asked) == 40 and r["scores"][LOGGED] == {"right": 20, "unreadable": 0, "worse_than_best": True}
+    assert "40 right = 100% [91%, 100%]" in format_result(r)
+    with pytest.raises(ValueError, match="rubricless label"):
+        score(SPEC, logs, [c], runs_dir=tmp_path)
+    gold.write_text('{"nope": "x"}', encoding="utf-8")
+    with pytest.raises(ValueError, match="not in"):
+        score(SPEC, logs, [c], gold, tmp_path)
+
+
+def test_mixed_sources_and_unknown_labels_are_refused(tmp_path):
+    rows = [{"id": 1, "input": "a", "expected": "x", "source": "generated"}, {"id": 2, "input": "b", "expected": "x"}]
+    with pytest.raises(ValueError, match="mixes"):
+        score(SPEC, write(tmp_path / "m.jsonl", rows), [cand("c", truth)], runs_dir=tmp_path)
+    with pytest.raises(ValueError, match="does not have: z"):
+        score(SPEC, write(tmp_path / "z.jsonl", [{"id": 1, "input": "a", "expected": "z"}]), [cand("c", truth)], runs_dir=tmp_path)
+
+
+def test_free_text_answers_go_straight_into_compare(tmp_path, monkeypatch, capsys):
+    (tmp_path / "w.json").write_text(json.dumps({"agent": "w", "description": "d", "output": "text"}), encoding="utf-8")
+    (tmp_path / "v2.txt").write_text("my prompt", encoding="utf-8")
+    inputs = write(tmp_path / "w.eval.jsonl", [{"id": i, "input": f"q {i}", "kind": "ordinary"} for i in range(6)])
+    seen = set()
+
+    def make(spec, max_tokens):
+        client = Client(lambda t: f"{spec} {t}", spec)
+        client.complete = lambda system, user: seen.add(system) or f"{len(system)} {user}"
+        return client
+
+    monkeypatch.setattr("rubricless.score.make_client", make)
+    assert main(["score", str(tmp_path / "w.json"), str(inputs), "ollama:a:1", f"ollama:a:1@{tmp_path / 'v2.txt'}", "--runs-dir", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "my prompt" in seen and len(seen) == 2 and "rubricless compare" in out
+    a, b = sorted(tmp_path.glob("score-*/ollama*.jsonl"))
+    assert len(Comparison(a, b, tmp_path).pairs) == 6
