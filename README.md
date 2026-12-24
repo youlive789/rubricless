@@ -89,14 +89,14 @@ rubricless label router.yaml logs.jsonl                    # a person labels 100
 
 `label` draws real inputs at random and never shows the logged output, because people follow an answer they can see. The result is a golden set and also the `gold_labels` used below. Labels are saved with record ids but no texts.
 
-There is no command yet that scores candidates on these files. From Python (`candidates` as in Usage below):
+`score` runs candidates on either kind of set. A candidate is a model, or a model with your own system prompt in a file:
 
-```python
-rows = [json.loads(line) for line in open("router.eval.jsonl", encoding="utf-8")]
-ev = Evaluator(labels=["shipping", "refund", "other"], estimator=KNNEstimator())
-for c in candidates:
-    print(c.name, gold_accuracy(lambda x: ev.predict(c, x), [(r["input"], r["expected"]) for r in rows]))
+```bash
+rubricless score router.yaml router.eval.jsonl ollama:qwen3:8b anthropic:MODEL@prompt-v5.txt
+rubricless score router.yaml logs.jsonl anthropic:MODEL@prompt-v5.txt --gold runs/gold-ID.json   # real inputs, next to the logged output
 ```
+
+It marks the candidates that are clearly worse than the best one and says "not told apart" for the rest. In a check with 100 labeled banking77 messages, candidates about 20 points behind were caught in 81–95% of draws and ones within 4 points were wrongly marked in at most 1%. Percentages are shown only for real inputs. For free text it saves each candidate's answers and prints the `compare` command to run next. Answers are kept, so a rerun asks only for what is missing; for free text those files include the inputs.
 
 ## No logs yet, or no single right answer?
 

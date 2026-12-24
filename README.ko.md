@@ -89,14 +89,14 @@ rubricless label router.yaml logs.jsonl                    # 실제 입력 100�
 
 `label`은 실제 입력을 무작위로 뽑고, 로그에 있던 답은 보여주지 않습니다. 답이 보이면 사람이 따라가기 때문입니다. 결과는 골든셋이면서 아래에 나오는 `gold_labels`로도 쓰입니다. 레코드 id와 라벨만 저장하고 글은 저장하지 않습니다.
 
-이 파일들로 후보를 채점하는 명령은 아직 없습니다. Python에서는 이렇게 합니다(`candidates`는 아래 사용법 참고).
+`score`는 두 종류의 셋 모두에서 후보를 돌려 봅니다. 후보는 모델 하나, 또는 모델에 직접 쓴 시스템 프롬프트 파일을 붙인 것입니다.
 
-```python
-rows = [json.loads(line) for line in open("router.eval.jsonl", encoding="utf-8")]
-ev = Evaluator(labels=["배송", "환불", "기타"], estimator=KNNEstimator())
-for c in candidates:
-    print(c.name, gold_accuracy(lambda x: ev.predict(c, x), [(r["input"], r["expected"]) for r in rows]))
+```bash
+rubricless score router.yaml router.eval.jsonl ollama:qwen3:8b anthropic:MODEL@prompt-v5.txt
+rubricless score router.yaml logs.jsonl anthropic:MODEL@prompt-v5.txt --gold runs/gold-ID.json   # 실제 입력, 로그에 있던 답과 나란히
 ```
+
+가장 나은 후보보다 뚜렷하게 나쁜 후보를 표시하고, 나머지는 "not told apart"(구분되지 않음)라고 답합니다. 정답을 단 banking77 문의 100건으로 확인했을 때, 20%p쯤 뒤진 후보는 81~95%의 표본에서 잡아냈고 4%p 이내인 후보를 잘못 표시한 경우는 1% 이하였습니다. 정확도(%)는 실제 입력일 때만 보여줍니다. 글쓰기면 후보마다 답을 저장하고 이어서 실행할 `compare` 명령을 알려줍니다. 받은 답은 보관하므로 다시 실행하면 빠진 것만 묻습니다. 글쓰기의 답 파일에는 입력도 들어갑니다.
 
 ## 로그가 아직 없거나, 정답이 하나로 정해지지 않는다면
 

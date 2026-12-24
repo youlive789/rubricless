@@ -36,6 +36,14 @@ def main(argv: list[str] | None = None) -> int:
     p_lab.add_argument("--runs-dir", default="runs", help="where labels are saved (record ids only, no texts)")
     p_lab.add_argument("--report", action="store_true", help="only print the result so far")
 
+    p_score = sub.add_parser("score", help="run candidates on a set: count right answers, or collect free text for compare")
+    p_score.add_argument("agent", help="YAML or JSON file with agent, description, output")
+    p_score.add_argument("inputs", help="JSONL file from `generate`, or real inputs together with --gold")
+    p_score.add_argument("candidates", nargs="+", metavar="PROVIDER:MODEL[@PROMPT_FILE]",
+                         help="e.g. ollama:qwen3:8b or anthropic:MODEL@v5.txt; without a file the agent file is the prompt")
+    p_score.add_argument("--gold", help="gold-*.json file written by `rubricless label` for the same inputs")
+    p_score.add_argument("--runs-dir", default="runs", help="where answers are kept; free-text ones include the inputs")
+
     p_cmp = sub.add_parser("compare", help="pick the better of two candidates' answers without seeing which is which")
     p_cmp.add_argument("a", help="JSONL file with id, input, output")
     p_cmp.add_argument("b", help="the other candidate's answers to the same ids")
@@ -91,6 +99,16 @@ def main(argv: list[str] | None = None) -> int:
             run(labeling)
         labeling.write_gold()
         print(format_result(labeling.result()))
+    elif args.cmd == "score":
+        from .agent import load_agent
+        from .score import format_result, make_candidate, score
+
+        try:
+            spec = load_agent(args.agent)
+            result = score(spec, args.inputs, [make_candidate(c, spec) for c in args.candidates], args.gold, args.runs_dir)
+        except (OSError, ValueError, RuntimeError, ImportError) as e:
+            parser.error(str(e))
+        print(format_result(result))
     elif args.cmd == "compare":
         from .compare import Comparison, format_result, run
 
