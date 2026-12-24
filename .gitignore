@@ -8,3 +8,5 @@ build/
 runs/
 *.cache.json
 .env
+benchmarks/*/data/
+benchmarks/*/out/

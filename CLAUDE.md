@@ -22,7 +22,7 @@ rubricless schema             # JSON Schema of LogRecord v1
 - `router.py` — `JudgmentRouter`: constraint → exact (`match_fn`) → gold (`corrected_output`) → estimated. Order is a design principle; do not reorder.
 - `estimators/` — plugins implementing the `Estimator` Protocol (`base.py`). New estimators go here; the engine must not need changes.
 - `evaluator.py` — sampling, prediction cache, bootstrap CI, label queue, manifest.
-- `calibration.py` — Kendall tau rank agreement (PPI planned).
+- `calibration.py` — Kendall tau rank agreement; `ppi_delta`, the bias-corrected delta the gate must use.
 - `registry.py` — manifests; `run_id` hashes inputs only (not results). Saving different results under an existing `run_id` raises.
 - `demo.py` — synthetic scenario used by the CLI and the regression test.
 
@@ -33,9 +33,11 @@ rubricless schema             # JSON Schema of LogRecord v1
 - Estimators are never refitted when candidates or reward definitions change.
 - Every result must be reproducible from its manifest: any new knob that changes results must go into the manifest (and thus `run_id`).
 - `tests/test_evaluator.py::test_demo_regression_gate` is the phase 0 → 1 gate. Keep it green.
-- `test_aa_same_quality_candidate_is_not_better_than_logged_policy` guards estimator bias: a candidate as accurate as production must not beat it. Do not loosen it to make a change pass.
+- `test_aa_same_quality_candidate_is_not_better_than_logged_policy` guards estimator bias: a candidate as accurate as production must not beat it on the PPI delta. Do not loosen it to make a change pass.
 - Gold and estimated rewards come from logged data, never from assumed success values (that biased every challenger upward).
 - Behaviour changes in estimators or the router must bump `__version__` or the estimator `name`; `run_id` does not hash code, so the registry will otherwise refuse the new results.
+- PPI `gold_labels` must be a random draw of settled logs, never labels from the label queue.
+- Check estimator changes on both the demo and `benchmarks/banking77/coverage.py`; a KNN rule tuned on the demo alone failed badly with 77 labels.
 - No real production logs or company-specific signal names in the repo.
 - Platform (planned, `docs/design.md` §10) is a separate package. Production logs and input texts never go into its DB: a runner in the user's environment reads them through `LogSource` plugins (for runs and for labeling text), and the platform stores only source descriptors, record ids and hashes.
 
@@ -47,5 +49,5 @@ rubricless schema             # JSON Schema of LogRecord v1
 ## Notes
 
 - Ported from a single-file prototype (`rfe.py`). One intentional change: KNN tie-breaking no longer prefers higher rewards (it was a bias), so demo scores differ slightly from the prototype; rankings are unchanged.
-- `LLMInContextEstimator` and the API clients have not been run against real APIs yet.
+- `LLMInContextEstimator` and the Anthropic/OpenAI clients have not been run against real APIs yet. `OllamaClient` has (banking77).
 - License: Apache-2.0, for the core and the platform alike.

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Optional, Sequence
 
 from . import __version__
-from .calibration import GoldSet, gold_accuracy, rank_agreement
+from .calibration import GoldSet, LabeledDelta, gold_accuracy, ppi_delta, rank_agreement
 from .candidate import Candidate, parse_label
 from .constraints import HardConstraint
 from .estimators.base import Estimator
@@ -31,6 +31,7 @@ class CandidateResult:
     delta_ci95: tuple[float, float]
     kinds: dict[str, int]
     judgments: list[Judgment] = field(repr=False, default_factory=list)
+    ppi: Optional[dict] = None       # bias-corrected delta; needs gold_labels
 
 
 class Evaluator:
@@ -68,7 +69,13 @@ class Evaluator:
     # -- main entry ----------------------------------------------------------
     def run(self, candidates: Sequence[Candidate], logs: Sequence[LogRecord],
             reward_def: RewardDef, n_sample: int = 200, seed: int = 0,
-            gold_set: Optional[GoldSet] = None) -> dict:
+            gold_set: Optional[GoldSet] = None,
+            gold_labels: Optional[dict[str, str]] = None) -> dict:
+        """gold_labels: {record id: correct output} for a RANDOM draw of settled logs.
+
+        Do not pass labels from the label queue: it only holds disagreements, and PPI
+        would be biased. Labeled records outside the sample are judged as well.
+        """
         if not candidates:
             raise ValueError("no candidates")
         eligible = [r for r in logs if r.signal_status != "pending"]
@@ -80,18 +87,30 @@ class Evaluator:
         rewards = [reward_def.score(r.signals) for r in eligible]
         index = {r.id: i for i, r in enumerate(eligible)}
         logged = [rewards[index[r.id]] for r in sample]
+        gold_labels = gold_labels or {}
+        unknown = [i for i in gold_labels if i not in index]
+        if unknown:
+            raise ValueError(f"gold_labels has {len(unknown)} ids that are not settled logs, "
+                             f"e.g. {unknown[0]!r}")
+        in_sample = {r.id for r in sample}
+        extra = [eligible[index[i]] for i in sorted(gold_labels) if i not in in_sample]
         router = JudgmentRouter(reward_def, self.estimator, self.constraints, self.match_fn)
 
         results: list[CandidateResult] = []
         for cand in candidates:
             judgments = []
-            for rec in sample:
+            for rec in [*sample, *extra]:
                 i = index[rec.id]
                 # ponytail: context includes later logs; add a time split when drift matters
                 ctx = eligible[:i] + eligible[i + 1:]
                 ctx_rw = rewards[:i] + rewards[i + 1:]
                 judgments.append(router.judge(rec, self.predict(cand, rec.input), ctx, ctx_rw))
-            results.append(self._summarize(cand, judgments, logged, rng))
+            res = self._summarize(cand, judgments[:len(sample)], logged, rng)
+            if gold_labels:
+                # own generator: adding labels must not change the uncorrected numbers
+                res.ppi = self._ppi(judgments, eligible, rewards, index, gold_labels,
+                                    random.Random(seed))
+            results.append(res)
         self._save_cache()
 
         to_label = self._label_queue(sample, results)
@@ -120,10 +139,13 @@ class Evaluator:
             "seed": seed,
             "n_bootstrap": self.n_bootstrap,
             "gold_set_hash": stable_hash(list(gold_set)) if gold_set else None,
+            "gold_labels": {"n": len(gold_labels), "hash": stable_hash(gold_labels)}
+            if gold_labels else None,
             "results": {r.name: {"value": round(r.value, 4),
                                  "ci95": [round(x, 4) for x in r.ci95],
                                  "delta": round(r.delta, 4),
                                  "delta_ci95": [round(x, 4) for x in r.delta_ci95],
+                                 "ppi": r.ppi,
                                  "kinds": r.kinds} for r in results},
             "calibration": calibration,
             "to_label_count": len(to_label),
@@ -138,9 +160,9 @@ class Evaluator:
                    logged: list[float], rng: random.Random) -> CandidateResult:
         """Bootstrap CI of the value and of the paired difference vs the logged reward.
 
-        The gate must use delta_ci95: separate CIs ignore that candidate and logged
-        policy are scored on the same records. Estimator error is not in either CI
-        (PPI, planned).
+        Compare with delta_ci95, not two ci95: separate CIs ignore that candidate and logged
+        policy are scored on the same records. Estimator error is not in either CI;
+        only the PPI interval includes it.
         """
         vals = [j.reward for j in judgments]
         diffs = [v - l for v, l in zip(vals, logged)]
@@ -156,6 +178,22 @@ class Evaluator:
             kinds[j.kind] += 1
         return CandidateResult(cand.name, cand.version, statistics.fmean(vals), ci(vals),
                                statistics.fmean(diffs), ci(diffs), kinds, judgments)
+
+    def _ppi(self, judgments: Sequence[Judgment], eligible: Sequence[LogRecord],
+             rewards: Sequence[float], index: dict[str, int],
+             gold_labels: dict[str, str], rng: random.Random) -> dict:
+        unlabeled, labeled = [], []
+        for j in judgments:
+            i = index[j.record_id]
+            diff = j.reward - rewards[i]
+            if j.record_id not in gold_labels:
+                unlabeled.append(diff)
+                continue
+            gold = gold_labels[j.record_id]
+            labeled.append(LabeledDelta(
+                diff, rewards[i], self.match_fn(eligible[i].output, gold),
+                self.match_fn(j.output, gold), j.reward if j.kind == "constraint" else None))
+        return ppi_delta(unlabeled, labeled, self.n_bootstrap, rng)
 
     @staticmethod
     def _label_queue(sample: Sequence[LogRecord],
@@ -189,6 +227,11 @@ def format_report(m: dict) -> str:
             f"{name:<14}{r['value']:>+8.3f}  [{r['ci95'][0]:+.3f}, {r['ci95'][1]:+.3f}]  "
             f"{r['delta']:>+9.3f}  [{r['delta_ci95'][0]:+.3f}, {r['delta_ci95'][1]:+.3f}]  "
             f"{k['exact']:>6}{k['gold']:>6}{k['estimated']:>6}{k['constraint']:>5}")
+    for name, r in m["results"].items():
+        if r["ppi"]:
+            p = r["ppi"]
+            lines.append(f"PPI {name:<14} Δ {p['delta']:+.3f}  [{p['ci95'][0]:+.3f}, "
+                         f"{p['ci95'][1]:+.3f}]  λ={p['lambda']}")
     c = m.get("calibration")
     if c:
         lines.append(f"gold acc: {c['gold_accuracy']}  tau={c['rank_agreement_kendall_tau']}"

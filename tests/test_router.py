@@ -60,6 +60,12 @@ def test_parse_label():
     assert parse_label(" Billing\n", labels) == "billing"
     assert parse_label("I think: account.", labels) == "account"
     assert parse_label("unsure", labels) == INVALID
+    assert parse_label("billing or account?", labels) == INVALID  # ambiguous, not a guess
+    assert parse_label("<think>billing? no</think>account", labels) == "account"
+    assert parse_label("<think>maybe billing", labels) == INVALID  # cut off while thinking
+    nested = ["top up", "top up failed", "reverted?"]
+    assert parse_label("Label: top up failed.", nested) == "top up failed"
+    assert parse_label("Label: reverted?", nested) == "reverted?"
 
 
 def test_candidate_needs_one_backend():
