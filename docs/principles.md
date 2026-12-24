@@ -1,6 +1,6 @@
 # 원칙 기반 평가: 설계 초안
 
-> 상태: **초안. [시험](experiments/principles-pilot.md)에서 LLM의 원칙 판정이 통과하지 못했다(2026-12-24).** 가려진 비교 명령(§7의 2번)만 만들고, 원칙별 자동 판정(3·4번)은 보류한다. 기준 문서는 여전히 [design.md](design.md)다.
+> 상태: **초안. [시험](experiments/principles-pilot.md)에서 LLM의 원칙 판정이 통과하지 못했다(2026-12-24).** 가려진 비교 명령(§7의 2번)만 만들고, 원칙별 자동 판정(3·4번)은 보류한다. 3번 가운데 평가용 질문 생성은 `rubricless generate`로 만들었고, 원칙 파일은 아래 `principles.yaml` 대신 에이전트 파일의 `principles` 목록이 되었다([시작 가이드](guide.ko.md)). 기준 문서는 여전히 [design.md](design.md)다.
 
 ## 1. 왜 바꾸려 하는가
 
