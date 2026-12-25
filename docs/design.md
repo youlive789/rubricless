@@ -172,6 +172,7 @@ flowchart TD
 | `AgentSpec`, `generate` | `agent.py`, `generate.py` | 에이전트 파일에서 초기 eval 셋을 만듦. 엔진과 별개 | 구현 |
 | `Labeling` | `label.py` | 실제 입력의 무작위 표본에 사람이 정답을 붙임. 로그에 있던 답은 보여주지 않음 | 구현 |
 | `score` | `score.py` | 후보를 셋에서 돌려 뚜렷하게 나쁜 것을 표시. 짝지은 정확 검정, 후보 쌍 수로 보정. 만든 셋이면 정확도를 보여주지 않음. `--misses`로 틀린 입력과 헷갈린 라벨을 보여줌 | 구현 |
+| `DisagreementAudit` | `audit.py` | 분류 태스크에서 후보와 운영 출력이 갈린 건에만 정답을 받아, 언제 멈춰도 유효한 SAFE(ε) / REGRESSION 판정을 낸다(DISCERN). 추정기를 쓰지 않는다. 로그의 정정은 공짜 정답으로 쓰고 `accepted`는 기본적으로 쓰지 않는다 ([시험](experiments/disagreement-audit-replay.md)) | 구현 |
 | `Comparison` | `compare.py` | 사람이 두 후보를 가린 채 비교. 엔진과 별개 | 구현 |
 | `SignalAdapter` | — | 서비스 로그 → `LogRecord` | 미구현 |
 | `ConfoundingCorrector` | — | 선택 이유로 재가중 | 미구현 |
@@ -258,6 +259,8 @@ PPI 보정 (`ppi_delta`). 입력은 `gold_labels` = {레코드 id: 정답}이다
 
 ## 7. 관련 연구
 
+2026년 하반기 연구 조사와 설계 영향: [research/2026-12-literature.md](research/2026-12-literature.md)
+
 | 계층 | 연구 | 시사점 |
 | --- | --- | --- |
 | 추정 | [PFN-OPE: Amortized Off-Policy Evaluation for LLMs](https://arxiv.org/abs/2610.10848) | 사전학습 평가기로 정책·보상 변화에 재학습 없이 대응 |
@@ -286,6 +289,10 @@ PFN-OPE 초록만 직접 확인했고 나머지는 검색 요약 기준이다. �
 - [x] 라벨링 작업에 무작위 추출 몫 추가 (PPI용, §5): `rubricless label`
 - [ ] 오답의 심각도가 후보마다 다를 때의 PPI 보정 (§5)
 - [ ] PPI용 라벨의 이중 라벨링과 일치율 기록
+- [x] **불일치 감사** (`audit.py`): banking77 재생 시험에서 P1·P2 통과, P3 실패(나쁜 후보에서 정정의 공짜 정답 효과가 작음) ([결과](experiments/disagreement-audit-replay.md))
+- [ ] 불일치 감사를 게이트와 CLI에 연결, 매니페스트에 판정과 설정 기록. 여러 후보면 δ 분할
+- [ ] LLM 후보와 실제 신호로 불일치 감사 다시 시험
+- [ ] `accepted`를 정답으로 쓸 조건: 무작위 골든셋으로 검토 없는 수락 비율을 재고 보정
 - [ ] **게이트 규칙**: 설정 파일(YAML vs Python 콜백 결정 필요)
 - [ ] **실행 비교 CLI**: `rubricless diff run-A run-B`
 - [ ] 실제 API로 `LLMInContextEstimator` 검증

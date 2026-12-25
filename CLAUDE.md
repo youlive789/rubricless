@@ -28,6 +28,7 @@ rubricless compare a.jsonl b.jsonl   # blind comparison page (id, input, output)
 - `evaluator.py` — sampling, prediction cache, bootstrap CI, label queue, manifest.
 - `calibration.py` — Kendall tau rank agreement; `ppi_delta`, the bias-corrected delta the gate must use.
 - `registry.py` — manifests; `run_id` hashes inputs only (not results). Saving different results under an existing `run_id` raises.
+- `audit.py` — `DisagreementAudit`: classification only. Labels only where candidate and production disagree; anytime-valid SAFE(ε)/REGRESSION via empirical-Bernstein confidence sequences (DISCERN). No estimator. `label_from_signals` uses corrections as free labels; `accepted` stays off by default (15% rubber-stamping made an equal candidate a regression in 200/200 streams). Check with `benchmarks/banking77/audit_replay.py`.
 - `compare.py` — `rubricless compare`: a person picks between two candidates blind. Separate from the engine; the interval must stay valid under optional stopping (`test_interval_holds_when_looking_after_every_pick`). Answers files never contain texts.
 - `agent.py` — `AgentSpec`, the one file per agent (YAML via the optional `yaml` extra, or JSON).
 - `generate.py` — `rubricless generate`: messages per label (half `ordinary`, half `hard`), or questions only for free text. After changing its prompts, repeat the banking77 ordering check (`docs/experiments/golden-set-banking77.md`). For screening candidates, never an accuracy score.
