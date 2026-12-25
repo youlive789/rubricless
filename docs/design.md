@@ -259,6 +259,8 @@ PPI 보정 (`ppi_delta`). 입력은 `gold_labels` = {레코드 id: 정답}이다
 
 ## 7. 관련 연구
 
+2026년 하반기 연구 조사와 설계 영향: [research/2026-12-literature.md](research/2026-12-literature.md)
+
 | 계층 | 연구 | 시사점 |
 | --- | --- | --- |
 | 추정 | [PFN-OPE: Amortized Off-Policy Evaluation for LLMs](https://arxiv.org/abs/2610.10848) | 사전학습 평가기로 정책·보상 변화에 재학습 없이 대응 |
