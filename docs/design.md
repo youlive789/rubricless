@@ -297,7 +297,7 @@ PFN-OPE 초록만 직접 확인했고 나머지는 검색 요약 기준이다. �
 - [x] 패키지 구조 분리, 판정 라우터 분리 (0단계)
 - [x] 로그 스키마 v1 (Pydantic + JSON Schema) (0단계)
 - [x] 라이선스 확정: Apache-2.0 + LICENSE 파일
-- [ ] CI (GitHub Actions: pytest, ruff)
+- [x] CI (GitHub Actions: pytest, ruff)
 - [x] **PPI 보정기**: 추정치 + 정답 라벨 → 편향 보정 Δ와 신뢰구간 (`ppi_delta`)
 - [ ] `trusted` 판정이 순위뿐 아니라 Δ 편향도 보게 하기
 - [x] 라벨링 작업에 무작위 추출 몫 추가 (PPI용, §5): `rubricless label`
