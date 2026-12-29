@@ -61,6 +61,15 @@ def main(argv: list[str] | None = None) -> int:
     p_aud.add_argument("--report", action="store_true", help="only print the result so far")
     p_aud.add_argument("--check", action="store_true", help="like --report, and exit with 1 unless every candidate passes (for CI)")
 
+    p_ab = sub.add_parser("ab", help="two versions served side by side: whose output do people keep, edit or drop?")
+    p_ab.add_argument("agent", help="YAML or JSON file with agent, description, output and, if you like, gate")
+    p_ab.add_argument("logs", help="JSONL file in the rubricless schema, or package.module:name of a log source")
+    p_ab.add_argument("old", help="policy_version now in production")
+    p_ab.add_argument("new", help="policy_version of the candidate")
+    p_ab.add_argument("--share", type=float, default=0.5, help="share of requests that went to the new one (default 0.5)")
+    p_ab.add_argument("--runs-dir", default="runs")
+    p_ab.add_argument("--check", action="store_true", help="exit with 1 unless the new one is better or safe to switch to")
+
     p_cmp = sub.add_parser("compare", help="pick the better of two candidates' answers without seeing which is which")
     p_cmp.add_argument("a", help="JSONL file with id, input, output")
     p_cmp.add_argument("b", help="the other candidate's answers to the same ids")
@@ -155,6 +164,18 @@ def main(argv: list[str] | None = None) -> int:
         print(format_result(m, audit.no_reply))
         if args.check:
             return int(any(r["decision"] != "pass" for r in m["results"].values()))
+    elif args.cmd == "ab":
+        from .ab import compare_served, format_result
+        from .agent import load_agent
+
+        try:
+            m = compare_served(load_agent(args.agent), args.logs, args.old, args.new, args.share)
+        except (OSError, ValueError, ImportError, AttributeError) as e:
+            parser.error(str(e))
+        RunRegistry(args.runs_dir).save(m)
+        print(format_result(m))
+        if args.check:
+            return int(m["results"]["difference"]["decision"] not in ("better", "pass"))
     elif args.cmd == "compare":
         from .compare import Comparison, format_result, run
 

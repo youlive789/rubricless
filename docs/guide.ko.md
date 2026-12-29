@@ -168,7 +168,18 @@ rubricless score router.yaml logs.jsonl ollama:qwen3:8b --gold runs/gold-ID.json
 - 라벨링 도중에는 `logs.jsonl`을 바꾸지 마세요. 입력이나 라벨 목록이 바뀌면 처음부터 새로 시작합니다. 이미 만든 정답 파일은 계속 쓸 수 있습니다.
 - 정답을 LLM에게 달게 하지 마세요. 시험에서 정답을 단 모델이 9%p 유리해졌습니다.
 
-**글쓰기**: 실제 질문을 `id`, `input`만 담은 파일로 뽑아 4단계를 다시 하면 됩니다. 두 후보를 실제로 나눠 내보내고 채택·수정·폐기 비율을 비교하는 기능은 아직 없습니다.
+**글쓰기**: 실제 질문을 `id`, `input`만 담은 파일로 뽑아 4단계를 다시 하면 됩니다.
+
+가장 확실한 방법은 두 버전을 실제로 나눠 내보내는 것입니다.
+
+```bash
+rubricless ab reply.yaml logs.jsonl prod-v3 prod-v4 --share 0.2     # prod-v4에 요청의 20%를 보냈을 때
+```
+
+- **동시에, 무작위로** 나눕니다. 이번 주는 v3, 다음 주는 v4처럼 차례로 내보내면 판정하지 않습니다.
+- 로그의 `policy_version`에 버전을, `signals`에 `accepted`, `edit_distance`(또는 `override`와 `corrected_output`), `discarded`를 남깁니다.
+- 한 사람에게 늘 같은 버전을 보여줬다면 `actor_id`도 남깁니다. 사람마다 한 번만 셉니다.
+- 아무 때나 확인해도 됩니다. 점수 차이 0.1이면 두 버전을 합쳐 약 1,000건이 필요합니다.
 
 ## 루브릭을 고쳤다면
 

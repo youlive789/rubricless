@@ -37,7 +37,7 @@ Before there is any feedback, you write one short file per agent and screen cand
 | | One right answer (classification, extraction) | No single right answer (drafts, support replies) |
 | --- | --- | --- |
 | **Before launch** | `generate` → `score` | `generate` → `score` → `compare` |
-| **In production** | `label` 100 inputs → `score --gold`, and `Evaluator` with the logs; `audit` after a small prompt change | `score` → `compare` on real messages; comparing accept and edit rates is planned |
+| **In production** | `label` 100 inputs → `score --gold`, and `Evaluator` with the logs; `audit` after a small prompt change | `score` → `compare` on real messages; `ab` when both versions are served |
 
 The approach builds on off-policy evaluation (OPE), in particular the setting of [PFN-OPE](https://arxiv.org/abs/2610.10848), and corrects its estimates with a small, continuously refreshed gold set.
 
@@ -104,6 +104,7 @@ The **[getting started guide](docs/guide.en.md)** covers how to write the rubric
 | `label` | a person labels a random draw of real inputs; the result is a golden set and the `gold_labels` used below | never shows the logged output, never saves texts |
 | `audit` | on production logs, asks for a label only where a candidate and production differ, and says whether you may switch | shows neither answer; name all candidates in one command |
 | `compare` | shows two candidates' answers blind and asks only "which is better?" | valid whenever you stop; about 60 decided pairs settle 70:30, about 280 settle 60:40 |
+| `ab` | compares how often people keep, edit or drop the output of two versions served at random | valid whenever you look; gives no verdict if the split was not random or not as declared; a score gap of 0.1 needs about 1,000 records ([simulation](docs/experiments/ab-simulation.md), Korean) |
 | `diff` | compares two saved runs | shows which inputs changed first; `rubricless runs` lists the ids |
 
 The router above cannot tell candidates apart on free text (drafts, support replies), so a person decides with `compare`. It also takes your own answer files: one JSON object per line with `id`, `input` and `output`.
@@ -216,7 +217,7 @@ class Estimator(Protocol):
 | --- | --- | --- |
 | **0. Foundation** ✅ | package layout, log schema v1, tests | demo regression test passes |
 | **1. Classification MVP** (in progress) | PPI calibration ✅, early-stage commands (`generate`, `score`, `label`, `compare`) ✅, switch decision (`audit`) with a gate ✅, `rubricless diff` ✅, real API validation | rank agreement τ ≥ 0.6 on one real task with ≥ 5 candidates, and the A/A test passes |
-| **2. Second task** | log source plugins, production comparison for free text (accept, edit and discard rates) | a new task plugs in **without engine changes** |
+| **2. Second task** | log source plugins ✅, production comparison for free text (`ab`) ✅ | a new task plugs in **without engine changes** |
 | **3. Release & extend** | v0.1 on PyPI, public benchmark, agents, PFN-OPE | — |
 
 Open design questions are tracked in [docs/design.md §8](docs/design.md#8-미해결-설계-과제).
