@@ -43,17 +43,25 @@ class LabeledDelta(NamedTuple):
     logged_ok: bool
     candidate_ok: bool
     fixed: Optional[float] = None  # reward set by a hard constraint, not by correctness
+    logged_cost: float = 1.0       # how bad the mistake is; read only when the output is wrong
+    candidate_cost: float = 1.0
 
 
 def _ppi_point(unlabeled: Sequence[float], labeled: Sequence[LabeledDelta]
                ) -> Optional[tuple[float, float]]:
     right = [r.logged for r in labeled if r.logged_ok]
     wrong = [r.logged for r in labeled if not r.logged_ok]
-    if not right or not wrong:
+    mean_cost = fmean([r.logged_cost for r in labeled if not r.logged_ok] or [0.0])
+    if not right or not mean_cost:
         return None
-    earned = {True: fmean(right), False: fmean(wrong)}  # from the logs, never assumed
-    true = [(earned[r.candidate_ok] if r.fixed is None else r.fixed) - earned[r.logged_ok]
-            for r in labeled]
+    top = fmean(right)                          # from the logs, never assumed
+    per_cost = (top - fmean(wrong)) / mean_cost  # what a mistake of cost 1 loses
+
+    def earned(ok: bool, cost: float) -> float:
+        return top if ok else top - per_cost * cost
+
+    true = [(earned(r.candidate_ok, r.candidate_cost) if r.fixed is None else r.fixed)
+            - earned(r.logged_ok, r.logged_cost) for r in labeled]
     est = [r.estimated for r in labeled]
     mt, me = fmean(true), fmean(est)
     var = sum((e - me) ** 2 for e in est)
@@ -69,7 +77,8 @@ def ppi_delta(unlabeled: Sequence[float], labeled: Sequence[LabeledDelta],
 
     Assumes the labeled records are a random draw from the same logs (not the label
     queue, which holds only disagreements), and that reward depends on the output
-    only through being right or wrong. The bootstrap redoes every step, so the CI
+    only through being right or wrong, or, with costs, that a mistake loses reward in
+    proportion to its cost. The bootstrap redoes every step, so the CI
     includes estimator error and the uncertainty of what right/wrong outputs earn.
     """
     n_ok = sum(r.logged_ok for r in labeled)
@@ -89,3 +98,11 @@ def ppi_delta(unlabeled: Sequence[float], labeled: Sequence[LabeledDelta],
             "ci95": [round(boots[int(0.025 * len(boots))], 4),
                      round(boots[int(0.975 * len(boots)) - 1], 4)],
             "lambda": round(lam, 3)}
+
+
+def decide(ppi: Optional[dict]) -> Optional[str]:
+    """Release decision from the corrected delta only. No gold labels, no decision."""
+    if ppi is None:
+        return None
+    lo, hi = ppi["ci95"]
+    return "pass" if lo > 0 else "fail" if hi < 0 else "undecided"

@@ -5,6 +5,7 @@ import functools
 import hashlib
 import json
 import re
+from math import sqrt
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -37,6 +38,13 @@ def kendall_tau(xs: Sequence[float], ys: Sequence[float]) -> float:
             total += a * b
             pairs += 1
     return total / pairs if pairs else float("nan")
+
+
+def wilson(k: int, n: int) -> tuple[float, float]:
+    """95% interval of a share."""
+    z, p = 1.96, k / n
+    d, c, h = 1 + z * z / n, p + z * z / 2 / n, z * sqrt(p * (1 - p) / n + z * z / 4 / n / n)
+    return (c - h) / d, (c + h) / d
 
 
 def read_rows(path: str | Path, *texts: str) -> dict[str, dict]:

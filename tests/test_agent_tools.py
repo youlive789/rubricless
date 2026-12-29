@@ -9,7 +9,7 @@ from rubricless.agent import AgentSpec, load_agent
 from rubricless.cli import main
 from rubricless.clients import make_client
 from rubricless.generate import generate
-from rubricless.label import UNSURE, Labeling, make_server
+from rubricless.label import UNSURE, Labeling, format_result, make_server
 
 SPEC = AgentSpec(agent="router", description="Routes shop questions", output={"shipping": "where is it", "refund": "", "other": ""})
 
@@ -106,6 +106,22 @@ def test_label_draw_resumes_grows_and_keeps_no_texts(logs, tmp_path):
         x.save(0, "billing")
     with pytest.raises(ValueError, match="compare"):
         Labeling(AgentSpec(agent="a", description="d", output="text"), logs, 5, tmp_path)
+
+
+def test_second_labeler_gets_the_same_draw_and_agreement_is_reported(logs, tmp_path):
+    first, second = Labeling(SPEC, logs, 20, tmp_path), Labeling(SPEC, logs, 20, tmp_path, by="kim")
+    assert first.draw == second.draw
+    for n in range(20):
+        first.save(n, "refund")
+        if n < 10:
+            second.save(n, "refund" if n else "other")
+    same, both, differ = second.result()["agreement"]["first labeler"]
+    assert (same, both, differ) == (9, 10, [first.draw[0]])
+    assert first.result()["agreement"]["kim"][:2] == [9, 10]
+    assert "9 of 10 = 90%" in format_result(second.result())
+    assert first.gold_file != second.gold_file
+    with pytest.raises(ValueError, match="name of a labeler"):
+        Labeling(SPEC, logs, 5, tmp_path, by="../x")
 
 
 def test_gold_labels_feed_the_evaluator(tmp_path):
