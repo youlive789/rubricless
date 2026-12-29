@@ -1,5 +1,5 @@
 """rubricless — rubric-free LLM evaluation from production feedback logs."""
-__version__ = "0.0.10"  # defined first: evaluator records it in every manifest
+__version__ = "0.0.11"  # defined first: evaluator records it in every manifest
 
 from .audit import DisagreementAudit, cost_matrix, label_from_signals
 from .calibration import LabeledDelta, gold_accuracy, ppi_delta, rank_agreement

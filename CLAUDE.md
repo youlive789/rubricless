@@ -69,5 +69,5 @@ rubricless compare a.jsonl b.jsonl   # blind comparison page (id, input, output)
 ## Notes
 
 - Ported from a single-file prototype (`rfe.py`). One intentional change: KNN tie-breaking no longer prefers higher rewards (it was a bias), so demo scores differ slightly from the prototype; rankings are unchanged.
-- `LLMInContextEstimator` and the Anthropic/OpenAI clients have not been run against real APIs yet. `OllamaClient` has (banking77).
+- The Anthropic/OpenAI clients have not been run against real APIs yet. `OllamaClient` and `ClaudeCodeClient` have. `LLMInContextEstimator` beat KNN with Haiku on banking77 but not with Qwen3 4B (`docs/experiments/llm-estimator-banking77.md`); check `fell_back` before calling a result an LLM result.
 - License: Apache-2.0, for the core and the platform alike.
