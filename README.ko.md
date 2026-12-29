@@ -108,6 +108,8 @@ rubricless score router.yaml logs.jsonl ollama:qwen3:8b --gold runs/gold-ID.json
 
 ## 사용법: 운영 로그로 비교하기
 
+로그는 있는 자리에서 읽습니다. 형식이 다르면 `adapt`로 바꾸고, 아래 `logs` 자리에 그대로 넣습니다: `JSONLSource("raw.jsonl", adapt=lambda r: {"id": r["no"], ...})`. S3나 사내 저장소는 `LogSource` 규격(`describe`, `read`, `fetch`)의 작은 클래스를 쓰면 됩니다.
+
 ```python
 from rubricless import (Candidate, Evaluator, KNNEstimator, LogRecord,
                         RewardDef, RunRegistry, format_report)

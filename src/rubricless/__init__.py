@@ -1,5 +1,5 @@
 """rubricless — rubric-free LLM evaluation from production feedback logs."""
-__version__ = "0.0.4"  # defined first: evaluator records it in every manifest
+__version__ = "0.0.5"  # defined first: evaluator records it in every manifest
 
 from .audit import DisagreementAudit, cost_matrix, label_from_signals
 from .calibration import LabeledDelta, gold_accuracy, ppi_delta, rank_agreement
@@ -12,11 +12,12 @@ from .registry import RunRegistry, make_run_id
 from .reward import RewardDef
 from .router import Judgment, JudgmentRouter, exact_match
 from .schema import SCHEMA_VERSION, LogRecord, json_schema
+from .sources import JSONLSource, LogSource, open_source
 
 __all__ = [
     "AnthropicClient", "Candidate", "DisagreementAudit", "Estimator", "Evaluator", "HardConstraint", "INVALID",
-    "Judgment", "JudgmentRouter", "KNNEstimator", "LLMClient", "LLMInContextEstimator", "LabeledDelta",
-    "LogRecord", "OpenAIClient", "RewardDef", "RunRegistry", "SCHEMA_VERSION",
+    "JSONLSource", "Judgment", "JudgmentRouter", "KNNEstimator", "LLMClient", "LLMInContextEstimator", "LabeledDelta",
+    "LogRecord", "LogSource", "OpenAIClient", "RewardDef", "RunRegistry", "SCHEMA_VERSION",
     "cost_matrix", "exact_match", "format_report", "gold_accuracy", "json_schema", "label_from_signals", "make_run_id",
-    "must_be_valid_label", "parse_label", "ppi_delta", "rank_agreement",
+    "must_be_valid_label", "open_source", "parse_label", "ppi_delta", "rank_agreement",
 ]

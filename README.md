@@ -108,6 +108,8 @@ The router above cannot tell candidates apart on free text (drafts, support repl
 
 ## Usage: comparing on production logs
 
+Logs are read where they are. If yours look different, convert them with `adapt` and pass the source in place of `logs`: `JSONLSource("raw.jsonl", adapt=lambda r: {"id": r["no"], ...})`. For S3 or an internal store, write a small class with the `LogSource` methods (`describe`, `read`, `fetch`).
+
 ```python
 from rubricless import (Candidate, Evaluator, KNNEstimator, LogRecord,
                         RewardDef, RunRegistry, format_report)
