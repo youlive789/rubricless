@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from .registry import RunRegistry
@@ -69,6 +70,13 @@ def main(argv: list[str] | None = None) -> int:
     p_ab.add_argument("--share", type=float, default=0.5, help="share of requests that went to the new one (default 0.5)")
     p_ab.add_argument("--runs-dir", default="runs")
     p_ab.add_argument("--check", action="store_true", help="exit with 1 unless the new one is better or safe to switch to")
+
+    p_dri = sub.add_parser("drift", help="has production changed since a date? watches feedback and how often each label is given")
+    p_dri.add_argument("agent", help="YAML or JSON file with agent, description, output")
+    p_dri.add_argument("logs", help="JSONL file in the rubricless schema, or package.module:name of a log source")
+    p_dri.add_argument("--since", type=datetime.fromisoformat, metavar="DATE", help="e.g. 2026-05-01 (default: the last 7 days of the logs)")
+    p_dri.add_argument("--runs-dir", default="runs")
+    p_dri.add_argument("--check", action="store_true", help="exit with 1 when something changed (for a scheduled job)")
 
     p_cmp = sub.add_parser("compare", help="pick the better of two candidates' answers without seeing which is which")
     p_cmp.add_argument("a", help="JSONL file with id, input, output")
@@ -176,6 +184,18 @@ def main(argv: list[str] | None = None) -> int:
         print(format_result(m))
         if args.check:
             return int(m["results"]["difference"]["decision"] not in ("better", "pass"))
+    elif args.cmd == "drift":
+        from .agent import load_agent
+        from .drift import drift, format_result
+
+        try:
+            m = drift(load_agent(args.agent), args.logs, args.since)
+        except (OSError, ValueError, TypeError, ImportError, AttributeError) as e:
+            parser.error(str(e))
+        RunRegistry(args.runs_dir).save(m)
+        print(format_result(m))
+        if args.check:
+            return int(any(r["changed"] for r in m["results"].values()))
     elif args.cmd == "compare":
         from .compare import Comparison, format_result, run
 
