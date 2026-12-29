@@ -61,14 +61,17 @@ def label_all(audit, answer=right):
     return asked
 
 
-def test_verdicts_stop_early_resume_and_keep_no_texts(logs, tmp_path):
+def test_verdicts_stop_early_resume_and_keep_no_texts(logs, tmp_path, monkeypatch):
+    monkeypatch.setattr("rubricless.gate.BATCH", 20)
     better, worse = cand("better", wrong_in(0.05, "b")), cand("worse", wrong_in(0.6, "w"))
     x = Audit(SPEC, logs, [better, worse], 600, runs_dir=tmp_path)
     assert x.manifest()["results"]["better"]["decision"] == "undecided"
     asked = label_all(x)
     m = save(x)
     assert (m["results"]["better"]["decision"], m["results"]["worse"]["decision"]) == ("pass", "fail")
-    assert asked < len(x.asks) / 2  # nobody labels after the last verdict
+    assert asked == len(x.asks)
+    for c in (better, worse):  # no calls after a verdict
+        assert m["results"][c.name]["n"] <= c.client.asked < m["results"][c.name]["n"] + 20 < 600
     assert m["results"]["better"]["labels"]["correction"] > 0  # corrections in the logs come first
     assert "PASS" in format_result(m) and "FAIL" in format_result(m)
     assert RunRegistry(tmp_path).load(m["run_id"])["results"] == m["results"]
@@ -76,6 +79,25 @@ def test_verdicts_stop_early_resume_and_keep_no_texts(logs, tmp_path):
     calls = better.client.asked
     again = Audit(SPEC, logs, [better, worse], 600, runs_dir=tmp_path)
     assert again.next() is None and better.client.asked == calls and again.manifest()["run_id"] == m["run_id"]
+
+
+def test_a_model_that_stops_answering_midway_loses_nothing(logs, tmp_path, monkeypatch):
+    monkeypatch.setattr("rubricless.gate.BATCH", 20)
+    f = wrong_in(0.05, "b")
+    c = cand("c", f)
+    x = Audit(SPEC, logs, [c], 600, runs_dir=tmp_path)
+    x.save(x.next(), right(x.logs[x.asks[0]].input))
+
+    def down(text):
+        raise OSError("down")
+    c.client.f = down
+    with pytest.raises(RuntimeError, match="continue"):
+        label_all(x)
+    asked, c.client.f = len(x.answers), f
+    assert asked > 1
+    again = Audit(SPEC, logs, [c], 600, runs_dir=tmp_path)
+    label_all(again)
+    assert again.manifest()["results"]["c"]["decision"] == "pass" and set(x.answers) <= set(again.answers)
 
 
 def test_equal_candidates_do_not_pass_or_fail_by_trying_many(logs, tmp_path):
@@ -112,7 +134,7 @@ def test_page_hides_both_answers(logs, tmp_path):
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/pair") as r:
             item = json.loads(r.read())
-        assert set(item) == {"n", "total", "at_most", "agent", "input", "labels", "multiple", "saved"}
+        assert set(item) == {"n", "total", "agent", "input", "labels", "multiple", "saved"}
         with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/result") as r:
             assert json.loads(r.read())["decisions"] == {"c": "undecided"}
     finally:

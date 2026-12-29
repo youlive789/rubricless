@@ -41,7 +41,7 @@ while not (item := json.loads(urllib.request.urlopen(url + "/pair").read())).get
     asked += 1
 server.shutdown()
 print(format_result(save(audit), audit.no_reply))
-print(f"labels asked from the person: {asked} (at most {len(audit.asks)})")
+print(f"labels asked from the person: {asked}")
 for c in cands:
-    d = [(audit.outputs[c.name][i] != truth[audit.logs[i].input]) - (audit.logged[i] != truth[audit.logs[i].input]) for i in audit.draw]
+    d = [(audit.outputs[c.name][i] != truth[audit.logs[i].input]) - (audit.logged[i] != truth[audit.logs[i].input]) for i in audit.outputs[c.name]]
     print(f"  true difference on the {len(d)} logs  {c.name}: {statistics.fmean(d):+.3f}")

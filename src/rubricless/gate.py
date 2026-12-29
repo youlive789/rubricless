@@ -1,7 +1,7 @@
 """`rubricless audit`: may a candidate replace production? A person labels only where the answers differ.
 
-Candidates run on a random draw of the logs. Records are read in that order, and each candidate stops
-at its first verdict (see audit.py), so a person is asked only while someone is undecided. Corrections
+The logs are read in random order. Each candidate stops at its first verdict (see audit.py), so models
+are run, BATCH records at a time, and a person is asked only while someone is undecided. Corrections
 in the logs are used first. The page shows neither answer. Files keep ids and labels only, no texts.
 """
 from __future__ import annotations
@@ -25,6 +25,7 @@ from .sources import LogSource, open_source
 from .utils import stable_hash
 from .web import local_server, serve
 
+BATCH = 100  # small enough to save calls after a verdict, large enough that a person rarely waits
 DECISION = {"safe": "pass", "regression": "fail", None: "undecided"}
 
 
@@ -46,16 +47,12 @@ class Audit:
         self.id = stable_hash([sorted(spec.labels) + ["multiple"] * spec.multiple, [[i, self.logs[i].input] for i in sorted(self.logs)]])
         order = sorted(self.logs)
         random.Random("audit" + self.id).shuffle(order)
-        draw = order[:n]
-        folder = answers_folder(runs_dir, logs if isinstance(logs, (str, Path)) else self.source.name)
-        rows = {i: r.input for i, r in self.logs.items()}
-        self.logged = {i: spec.read(self.logs[i].output) for i in draw}
-        self.outputs: dict[str, dict[str, str]] = {}
-        for c in self.candidates:
-            replies = collect(c, rows, draw, answers_file(folder, c, spec), spec)
-            self.outputs[c.name] = {i: spec.read(x) for i, x in replies.items()}
-        self.draw = [i for i in draw if all(i in o for o in self.outputs.values())]
-        self.no_reply = len(draw) - len(self.draw)
+        self.draw = order[:n]
+        self.folder = answers_folder(runs_dir, logs if isinstance(logs, (str, Path)) else self.source.name)
+        self.rows = {i: r.input for i, r in self.logs.items()}
+        self.logged = {i: spec.read(self.logs[i].output) for i in self.draw}
+        self.outputs: dict[str, dict[str, str]] = {c.name: {} for c in self.candidates}
+        self.asked = {c.name: 0 for c in self.candidates}  # how much of the draw each model has seen
         self.known: dict[str, tuple[str, str]] = {}  # id -> (label, where from)
         for i in self.draw:
             free = label_from_signals(self.logs[i])
@@ -66,8 +63,7 @@ class Audit:
             if bad := sorted({str(y) for y in given.values() if not spec.is_answer(y)}):
                 raise ValueError(f"{gold}: labels that the agent file does not have: {', '.join(bad[:5])}")
             self.known.update({i: (y, "gold") for i, y in given.items() if i in self.logs})
-        self.asks = [i for i in self.draw if i not in self.known
-                     and any(o[i] != self.logged[i] for o in self.outputs.values())]
+        self.asks: list[str] = []  # records shown to the person, in that order
         self.file = self.runs_dir / f"audit-{self.id}.jsonl"
         self.answers = read_answers(self.file)
 
@@ -82,30 +78,53 @@ class Audit:
             f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
         self.answers[self.asks[n]] = label
 
-    def _audit(self, name: str) -> tuple[DisagreementAudit, Optional[str]]:
-        """Replay the draw until a verdict, a missing label (returned) or the end."""
-        g = self.spec.gate
-        costs = {(out, right): c for right, row in g.costs.items() for out, c in row.items()}
+    def _output(self, k: int, c: Candidate) -> Optional[str]:
+        """The candidate's answer to record k of the draw. Asks the model for the next BATCH when it has to."""
+        out, i = self.outputs[c.name], self.draw[k]
+        if k >= self.asked[c.name]:
+            batch = self.draw[k:k + BATCH]
+            replies = collect(c, self.rows, batch, answers_file(self.folder, c, self.spec), self.spec)
+            out.update({i: self.spec.read(x) for i, x in replies.items()})
+            self.asked[c.name] = k + len(batch)
+        return out.get(i)
+
+    def _audit(self, c: Candidate) -> tuple[DisagreementAudit, Optional[str], dict[str, str]]:
+        """Replay the draw until a verdict, a missing label (returned) or the end; also the human labels it used."""
+        g, used = self.spec.gate, {}
+        costs = {(out, right): x for right, row in g.costs.items() for out, x in row.items()}
         # several candidates share the error rate, or the more you try the sooner one passes by luck
         audit = DisagreementAudit(g.max_worse, g.alpha / len(self.candidates), cost_matrix(costs), max([1.0, *costs.values()]))
-        for i in self.draw:
-            new, old = self.outputs[name][i], self.logged[i]
+        for k, i in enumerate(self.draw):
+            new, old = self._output(k, c), self.logged[i]
+            if new is None:  # no reply; a later run tries again
+                continue
             label, source = self.known.get(i) or (self.answers.get(i), "human")
             if new != old and label is None:
-                return audit, i
+                return audit, i, used
+            if new != old and source == "human":
+                used[i] = label
             audit.observe(new, old, label=label, source=source)
             if audit.verdict:
                 break
-        return audit, None
+        return audit, None, used
+
+    @property
+    def no_reply(self) -> int:
+        return len({i for c in self.candidates for i in self.draw[:self.asked[c.name]] if i not in self.outputs[c.name]})
 
     def next(self) -> Optional[int]:
         """Position in `asks` of the next record a person has to label, or None."""
-        waiting = [i for c in self.candidates if (i := self._audit(c.name)[1])]
-        return min(map(self.asks.index, waiting)) if waiting else None
+        waiting = [i for c in self.candidates if (i := self._audit(c)[1])]
+        if not waiting:
+            return None
+        i = min(waiting, key=self.draw.index)
+        if i not in self.asks:
+            self.asks.append(i)
+        return self.asks.index(i)
 
     def manifest(self) -> dict:
-        audits = {c.name: self._audit(c.name) for c in self.candidates}
-        used = {i: self.answers[i] for i in self.asks if i in self.answers}
+        audits = {c.name: self._audit(c) for c in self.candidates}
+        used = {i: y for *_, labels in audits.values() for i, y in labels.items()}
         m = {
             "run_id": None, "kind": "audit", "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "rubricless_version": __version__, "schema_version": SCHEMA_VERSION, "agent": self.spec.agent,
@@ -115,14 +134,14 @@ class Audit:
             "candidates": {c.name: c.version for c in self.candidates}, "draw": stable_hash(self.draw), "n_sample": len(self.draw),
             "gold_labels": {"n": len(used), "hash": stable_hash([used, sorted(self.known.items())])},
             "results": {n: {"decision": DECISION[a.verdict], "waiting_for_label": missing is not None, **a.report()}
-                        for n, (a, missing) in audits.items()},
+                        for n, (a, missing, _) in audits.items()},
         }
         m["run_id"] = make_run_id(m)
         return m
 
     def result(self) -> dict:
         """For the page: counts and decisions."""
-        used = [self.answers[i] for i in self.asks if i in self.answers]
+        used = list({i: y for c in self.candidates for i, y in self._audit(c)[2].items()}.values())
         return {"labeled": sum(x != UNSURE for x in used), "unsure": used.count(UNSURE), "left": int(self.next() is not None),
                 "decisions": {n: r["decision"] for n, r in self.manifest()["results"].items()}}
 
@@ -153,7 +172,7 @@ def make_server(audit: Audit, port: int = 0) -> HTTPServer:
         if n is None or n >= len(audit.asks):
             return {"done": True}
         i = audit.asks[n]  # neither answer leaves this side
-        return {"n": n, "total": len(audit.asks), "at_most": True, "agent": audit.spec.agent, "input": audit.logs[i].input,
+        return {"n": n, "total": None, "agent": audit.spec.agent, "input": audit.logs[i].input,
                 "labels": audit.spec.labels, "multiple": audit.spec.multiple, "saved": audit.answers.get(i)}
 
     return local_server(PAGE, item, audit.result,
@@ -162,7 +181,7 @@ def make_server(audit: Audit, port: int = 0) -> HTTPServer:
 
 def run(audit: Audit) -> None:
     if audit.next() is not None:
-        serve(make_server(audit), f"at most {len(audit.asks)} records to label", audit.file)
+        serve(make_server(audit), "records to label", audit.file)
 
 
 def save(audit: Audit) -> dict:

@@ -7,6 +7,7 @@ import random
 import statistics
 import time
 from dataclasses import dataclass, field
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Optional, Sequence, Union
 
@@ -36,6 +37,8 @@ class CandidateResult:
     judgments: list[Judgment] = field(repr=False, default_factory=list)
     ppi: Optional[dict] = None       # bias-corrected delta; needs gold_labels
     dr: Optional[dict] = None        # bias-corrected delta; needs logs of several policies with propensity
+
+WORKERS = 4  # calls to one candidate at the same time
 
 
 class Evaluator:
@@ -121,6 +124,12 @@ class Evaluator:
         # one policy that always gives the same output (propensity 1) tells nothing about other outputs
         mixed = all(r.propensity for r in sample) and any(r.propensity < 1 for r in sample)
         for cand in candidates:
+            if cand.client is not None:  # a plain function may not be safe to call from several threads
+                try:
+                    with ThreadPoolExecutor(WORKERS) as pool:
+                        list(pool.map(lambda x: self.predict(cand, x), dict.fromkeys(r.input for r in [*sample, *extra])))
+                finally:
+                    self._save_cache()  # paid calls survive an error
             judgments, served = [], []
             for rec in [*sample, *extra]:
                 i = index[rec.id]

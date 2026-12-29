@@ -2,7 +2,7 @@ import random
 
 import pytest
 
-from rubricless import Candidate, Evaluator, KNNEstimator, RewardDef, RunRegistry
+from rubricless import Candidate, Evaluator, KNNEstimator, LogRecord, RewardDef, RunRegistry
 from rubricless.demo import LABELS as DEMO_LABELS, REWARD_V1, REWARD_V2, Scenario, run_demo
 
 LABELS = ["billing", "account"]
@@ -173,3 +173,32 @@ def test_mixed_policies_with_propensity_need_no_gold_labels():
     assert r["other"]["dr"]["overlap"] == 0 and r["other"]["decision"] is None
     one_policy = run([x.model_copy(update={"propensity": 1.0}) for x in logs])
     assert one_policy["strong"]["dr"] is None and one_policy["strong"]["decision"] is None
+
+
+def test_paid_predictions_survive_an_error(tmp_path):
+    import json
+    import threading
+
+    class Client:
+        name = "fake"
+
+        def __init__(self):
+            self.asked, self.lock, self.down = 0, threading.Lock(), True
+
+        def complete(self, system, user):
+            with self.lock:
+                self.asked += 1
+                if self.down and self.asked > 20:
+                    raise OSError("down")
+            return "a"
+
+    logs = [LogRecord(id=str(i), input=f"q{i}", output="a", policy_version="v", signals={"accepted": True}, signal_status="final",
+                      timestamp="2026-01-01T00:00:00") for i in range(60)]
+    client, path = Client(), tmp_path / "cache.json"
+    run = lambda: Evaluator(["a", "b"], KNNEstimator(), cache_path=str(path)).run([Candidate("c", client=client)], logs, RewardDef({"accepted": 1}), n_sample=50)
+    with pytest.raises(OSError):
+        run()
+    assert len(json.loads(path.read_text(encoding="utf-8"))) == 20
+    client.down, client.asked = False, 0
+    run()
+    assert client.asked == 30

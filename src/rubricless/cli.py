@@ -164,11 +164,11 @@ def main(argv: list[str] | None = None) -> int:
         try:
             spec = load_agent(args.agent)
             audit = Audit(spec, args.logs, [make_candidate(c, spec) for c in args.candidates], args.n, args.gold, args.runs_dir)
+            if not (args.report or args.check):
+                run(audit)
+            m = save(audit)
         except (OSError, ValueError, RuntimeError, ImportError, AttributeError) as e:
             parser.error(str(e))
-        if not (args.report or args.check):
-            run(audit)
-        m = save(audit)
         print(format_result(m, audit.no_reply))
         if args.check:
             return int(any(r["decision"] != "pass" for r in m["results"].values()))
