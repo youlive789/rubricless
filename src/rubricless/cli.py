@@ -1,4 +1,4 @@
-"""Command line: `rubricless demo`, `schema`, `runs`, `compare`."""
+"""Command line: `rubricless <command>`; see `rubricless --help`."""
 from __future__ import annotations
 
 import argparse
@@ -44,6 +44,16 @@ def main(argv: list[str] | None = None) -> int:
     p_score.add_argument("--gold", help="gold-*.json file written by `rubricless label` for the same inputs")
     p_score.add_argument("--misses", action="store_true", help="also print every input a remaining candidate got wrong")
     p_score.add_argument("--runs-dir", default="runs", help="where answers are kept; free-text ones include the inputs")
+
+    p_aud = sub.add_parser("audit", help="may a candidate replace production? label only the logs where their answers differ")
+    p_aud.add_argument("agent", help="YAML or JSON file with agent, description, output and, if you like, gate")
+    p_aud.add_argument("logs", help="JSONL file in the rubricless schema, or package.module:name of a log source")
+    p_aud.add_argument("candidates", nargs="+", metavar="PROVIDER:MODEL[@PROMPT_FILE]", help="as in `score`; name all of them at once")
+    p_aud.add_argument("--n", type=int, default=500, help="logs to run the candidates on; a larger number continues the same draw")
+    p_aud.add_argument("--gold", help="gold-*.json file written by `rubricless label`; those records are not asked again")
+    p_aud.add_argument("--runs-dir", default="runs", help="where labels, answers and the result are saved (no texts)")
+    p_aud.add_argument("--report", action="store_true", help="only print the result so far")
+    p_aud.add_argument("--check", action="store_true", help="like --report, and exit with 1 unless every candidate passes (for CI)")
 
     p_cmp = sub.add_parser("compare", help="pick the better of two candidates' answers without seeing which is which")
     p_cmp.add_argument("a", help="JSONL file with id, input, output")
@@ -116,6 +126,22 @@ def main(argv: list[str] | None = None) -> int:
         print(format_result(result))
         if args.misses:
             print(format_misses(result, args.inputs))
+    elif args.cmd == "audit":
+        from .agent import load_agent
+        from .gate import Audit, format_result, run, save
+        from .score import make_candidate
+
+        try:
+            spec = load_agent(args.agent)
+            audit = Audit(spec, args.logs, [make_candidate(c, spec) for c in args.candidates], args.n, args.gold, args.runs_dir)
+        except (OSError, ValueError, RuntimeError, ImportError, AttributeError) as e:
+            parser.error(str(e))
+        if not (args.report or args.check):
+            run(audit)
+        m = save(audit)
+        print(format_result(m, audit.no_reply))
+        if args.check:
+            return int(any(r["decision"] != "pass" for r in m["results"].values()))
     elif args.cmd == "compare":
         from .compare import Comparison, format_result, run
 

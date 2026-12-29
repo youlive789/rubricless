@@ -5,7 +5,16 @@ import json
 from pathlib import Path
 from typing import Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+
+class Gate(BaseModel):
+    """When a candidate may replace production. Decide it before you see results."""
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    max_worse: float = Field(default=0.02, gt=0, lt=1)  # tolerated increase of the error rate (or mean cost)
+    alpha: float = Field(default=0.05, gt=0, lt=1)      # chance of a wrong verdict, shared by all candidates
+    costs: dict[str, dict[str, float]] = {}             # right label -> wrong answer -> cost; every other mistake costs 1
 
 
 class AgentSpec(BaseModel):
@@ -16,6 +25,7 @@ class AgentSpec(BaseModel):
     # labels, or labels with a short description each, or "text" when there is no single right answer
     output: Union[Literal["text"], list[str], dict[str, str]]
     principles: list[str] = []
+    gate: Gate = Gate()
 
     @field_validator("output")
     @classmethod
@@ -24,6 +34,14 @@ class AgentSpec(BaseModel):
             if len(v) < 2 or len({x.strip().lower() for x in v}) < len(v) or not all(x.strip() for x in v):
                 raise ValueError("needs at least two different, non-empty labels, or the word text")
         return v
+
+    @model_validator(mode="after")
+    def _costs_name_labels(self) -> "AgentSpec":
+        for right, row in self.gate.costs.items():
+            for wrong, cost in row.items():
+                if right not in self.labels or wrong not in self.labels or right == wrong or not 0 <= cost < 1000:
+                    raise ValueError(f"gate.costs: {right} -> {wrong}: {cost} needs two different labels and a cost of 0 or more")
+        return self
 
     @property
     def labels(self) -> dict[str, str]:

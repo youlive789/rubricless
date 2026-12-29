@@ -37,7 +37,7 @@ Before there is any feedback, you write one short file per agent and screen cand
 | | One right answer (classification, extraction) | No single right answer (drafts, support replies) |
 | --- | --- | --- |
 | **Before launch** | `generate` → `score` | `generate` → `score` → `compare` |
-| **In production** | `label` 100 inputs → `score --gold`, and `Evaluator` with the logs; `DisagreementAudit` after a small prompt change | `score` → `compare` on real messages; comparing accept and edit rates is planned |
+| **In production** | `label` 100 inputs → `score --gold`, and `Evaluator` with the logs; `audit` after a small prompt change | `score` → `compare` on real messages; comparing accept and edit rates is planned |
 
 The approach builds on off-policy evaluation (OPE), in particular the setting of [PFN-OPE](https://arxiv.org/abs/2610.10848), and corrects its estimates with a small, continuously refreshed gold set.
 
@@ -102,6 +102,7 @@ The **[getting started guide](docs/guide.en.md)** covers how to write the rubric
 | `generate` | makes a first eval set from the rubric file: messages with labels (half of them hard on purpose), or messages only for free text | for dropping clearly worse candidates; in [our test](docs/experiments/golden-set-banking77.md) its accuracy numbers were off by up to 16 points |
 | `score` | runs candidates and marks those clearly worse than the best one; `--misses` lists what they got wrong; for free text it collects answers for `compare` | shows percentages only for real inputs; free-text answer files include the inputs |
 | `label` | a person labels a random draw of real inputs; the result is a golden set and the `gold_labels` used below | never shows the logged output, never saves texts |
+| `audit` | on production logs, asks for a label only where a candidate and production differ, and says whether you may switch | shows neither answer; name all candidates in one command |
 | `compare` | shows two candidates' answers blind and asks only "which is better?" | valid whenever you stop; about 60 decided pairs settle 70:30, about 280 settle 60:40 |
 
 The router above cannot tell candidates apart on free text (drafts, support replies), so a person decides with `compare`. It also takes your own answer files: one JSON object per line with `id`, `input` and `output`.
@@ -157,26 +158,21 @@ estimator = LLMInContextEstimator(client)   # falls back to KNN on parse errors
 
 ### After a small prompt change
 
-In classification, a record where the new candidate and production give the same answer cannot make either one better, whatever the right label is. `DisagreementAudit` asks for a label **only where the answers differ** and decides between `safe` (you can switch) and `regression` (it got worse). The verdict is valid even if you check after every record and stop at the first one. Continuing the code above:
+In classification, a log where the new candidate and production give the same answer cannot make either one better, whatever the right label is. `audit` asks for a label **only where the answers differ** and ends in PASS (you can switch) or FAIL (it got worse). It stops as soon as the answer is known. Write the tolerance into the rubric file before you see any result.
 
-```python
-import random
-
-from rubricless import DisagreementAudit, label_from_signals
-
-audit = DisagreementAudit(epsilon=0.05)          # at most 5 points more errors; decide before you start
-for r in random.sample(logs, len(logs)):         # random order
-    new = ev.predict(candidates[0], r.input)
-    label, source = None, "human"
-    if audit.needs_label(new, r.output):         # only when they differ; a logged correction is used first
-        label, source = label_from_signals(r) or (input(f"{r.input}\ncorrect label: "), "human")
-    audit.observe(new, r.output, label=label, source=source)
-    if audit.verdict:                            # "safe" or "regression"
-        break
-print(audit.report())
+```yaml
+gate:
+  max_worse: 0.05            # at most 5 points more errors (default 0.02)
+  costs:                     # optional: sending a refund to shipping counts as three mistakes
+    refund: {shipping: 3}
 ```
 
-In [our test on local LLMs](docs/experiments/disagreement-audit-replay.md) (Korean; 30 pairs of Qwen3 candidates, simulated feedback) no verdict was wrong. Changing only the prompt of the 8B model changed 10% of its answers, and `safe` took about 39 labels over about 390 logs. It saves little when candidates differ a lot, and a candidate about 3 points worse often stayed undecided after 1,500 logs. It is available from Python only for now and has not been tested on real production logs.
+```bash
+rubricless audit router.yaml logs.jsonl ollama:qwen3:8b@v2.txt          # label in the browser
+rubricless audit router.yaml logs.jsonl ollama:qwen3:8b@v2.txt --check  # for CI: exit code 1 unless it passes
+```
+
+In [our test on local LLMs](docs/experiments/disagreement-audit-replay.md) (Korean; 30 pairs of Qwen3 candidates, simulated feedback) no verdict was wrong. Changing only the prompt of the 8B model changed 10% of its answers, and it passed after about 39 labels over about 390 logs. `audit` saves little when candidates differ a lot, and a candidate about 3 points worse often stayed undecided after 1,500 logs. It has not been tested on real production logs.
 
 ## Log schema
 
@@ -218,7 +214,7 @@ class Estimator(Protocol):
 | Phase | Scope | Gate to the next phase |
 | --- | --- | --- |
 | **0. Foundation** ✅ | package layout, log schema v1, tests | demo regression test passes |
-| **1. Classification MVP** (in progress) | PPI calibration ✅, early-stage commands (`generate`, `score`, `label`, `compare`) ✅, disagreement audit ✅ (Python only), release gate, `rubricless diff`, real API validation | rank agreement τ ≥ 0.6 on one real task with ≥ 5 candidates, and the A/A test passes |
+| **1. Classification MVP** (in progress) | PPI calibration ✅, early-stage commands (`generate`, `score`, `label`, `compare`) ✅, switch decision (`audit`) with a gate ✅, `rubricless diff`, real API validation | rank agreement τ ≥ 0.6 on one real task with ≥ 5 candidates, and the A/A test passes |
 | **2. Second task** | log source plugins, production comparison for free text (accept, edit and discard rates) | a new task plugs in **without engine changes** |
 | **3. Release & extend** | v0.1 on PyPI, public benchmark, agents, PFN-OPE | — |
 
@@ -229,7 +225,7 @@ Open design questions are tracked in [docs/design.md §8](docs/design.md#8-미�
 - [Amortized Off-Policy Evaluation for LLMs (PFN-OPE)](https://arxiv.org/abs/2610.10848)
 - [Off-Policy Evaluation from Logged Human Feedback](https://arxiv.org/abs/2406.10030)
 - [AutoEval Done Right: Using Synthetic Data for Model Evaluation (PPI)](https://arxiv.org/abs/2403.07008)
-- [Pay Only for Disagreement (DISCERN)](https://arxiv.org/abs/2609.17560): the method behind `DisagreementAudit`
+- [Pay Only for Disagreement (DISCERN)](https://arxiv.org/abs/2609.17560): the method behind `audit`
 - [The Partial Testimony of Logs: Evaluation under Confounded Model Choice](https://arxiv.org/abs/2605.01311)
 
 More in [docs/design.md §7](docs/design.md#7-관련-연구).

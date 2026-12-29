@@ -14,11 +14,10 @@ from typing import Optional
 
 from . import __version__
 from .agent import AgentSpec
+from .audit import UNSURE
 from .calibration import MIN_LABELS_PER_CLASS
 from .utils import read_rows, stable_hash
 from .web import local_server, page, serve
-
-UNSURE = "__unsure__"
 
 
 class Labeling:
@@ -96,7 +95,7 @@ const go=guard(load);
 const choose=guard(async c=>{const r=await fetch('/save',{method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({n:s.n,label:c,seconds:Math.round((Date.now()-started)/1000)})});if(!r.ok)throw 0;await load()});
 let shown=[];
-function draw(){main.replaceChildren();scrollTo(0,0);started=Date.now();$('pos').textContent=`${s.n+1} / ${s.total}`;$('state').textContent=s.agent;
+function draw(){main.replaceChildren();scrollTo(0,0);started=Date.now();$('pos').textContent=s.at_most?(ko?`${s.n+1}번째, 많아야 ${s.total}건`:`${s.n+1}, at most ${s.total}`):`${s.n+1} / ${s.total}`;$('state').textContent=s.agent;
  const card=el('section',null,'box');card.append(el('h2',T.input),el('div',s.input,'text'));
  const all=Object.entries(s.labels),many=all.length>9,list=el('div',null,'row'),find=el('input');
  const fill=()=>{const q=find.value.trim().toLowerCase().split(/[\\s_]+/);shown=all.filter(([l,d])=>q.every(w=>(l+' '+d).toLowerCase().includes(w))).map(x=>x[0]);
@@ -110,9 +109,10 @@ function draw(){main.replaceChildren();scrollTo(0,0);started=Date.now();$('pos')
 async function result(){const r=await get('/result');s=null;main.replaceChildren();$('pos').textContent=$('state').textContent='';
  const box=el('section',null,'box'),line=x=>box.append(el('div',x));
  box.append(el('h2',ko?`${r.labeled}건에 정답을 달았습니다`:`${r.labeled} records labeled`));
- line(ko?`모르겠음 ${r.unsure}건, 남은 것 ${r.left}건`:`${r.unsure} unsure, ${r.left} left`);
+ line(r.decisions?(ko?`모르겠음 ${r.unsure}건`:`${r.unsure} unsure`):(ko?`모르겠음 ${r.unsure}건, 남은 것 ${r.left}건`:`${r.unsure} unsure, ${r.left} left`));
+ for(const [name,d] of Object.entries(r.decisions||{}))line(name+': '+(ko?{pass:'바꿔도 됩니다',fail:'운영 모델보다 나쁩니다',undecided:'아직 모릅니다'}:{pass:'safe to switch',fail:'worse than production',undecided:'not known yet'})[d]);
  if(r.logged_right+r.logged_wrong)line(ko?`로그에 있던 답은 ${r.logged_right+r.logged_wrong}건 중 ${r.logged_right}건이 맞았습니다.`:`The logged output was right in ${r.logged_right} of ${r.logged_right+r.logged_wrong}.`);
- if(r.labeled)line((ko?'정답 파일: ':'Gold labels: ')+r.gold_file);
+ if(r.gold_file&&r.labeled)line((ko?'정답 파일: ':'Gold labels: ')+r.gold_file);
  main.append(box);if(r.left){const d=el('div',null,'row');d.append(btn(T.on,()=>go()));main.append(d)}}
 onkeydown=e=>{if(!s||s.done||e.repeat||e.ctrlKey||e.altKey||e.metaKey||Object.keys(s.labels).length>9)return;const l=shown[+e.key-1];if(l)choose(l)};
 go()""")

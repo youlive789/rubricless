@@ -31,6 +31,7 @@ from typing import Callable, Mapping, Optional
 
 from .schema import LogRecord
 
+UNSURE = "__unsure__"  # a person could not tell what is right
 CostFn = Callable[[str, str], float]   # (output, correct label) -> cost, 0 when right
 
 
@@ -133,12 +134,19 @@ class DisagreementAudit:
 
     def observe(self, candidate_output: str, production_output: str,
                 label: Optional[str] = None, source: str = "human") -> AuditStep:
-        """Add one record. `label` is required only when the outputs disagree."""
+        """Add one record. `label` is required only when the outputs disagree.
+
+        UNSURE counts as no difference: leaving the record out would drop disagreements only
+        and distort the rate. It is counted apart, because many of them can hide a difference.
+        """
         disagree = self.needs_label(candidate_output, production_output)
         if disagree:
             if label is None:
                 raise ValueError("outputs disagree: a correct label is needed")
-            z = self.cost(candidate_output, label) - self.cost(production_output, label)
+            if label == UNSURE:
+                z, source = 0.0, UNSURE
+            else:
+                z = self.cost(candidate_output, label) - self.cost(production_output, label)
             if abs(z) > self.bound + 1e-9:
                 raise ValueError(f"cost difference {z} exceeds bound {self.bound}")
             self.disagreements += 1
