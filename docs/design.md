@@ -67,7 +67,7 @@ principles:                        # 선택, 글쓰기에만 쓴다
 - **루브릭은 채점 기준이 아니다.** 라벨은 정답의 목록이고, 원칙은 질문을 만들 때와 `score`의 기본 프롬프트에만 쓰인다. 원칙으로 답을 자동 채점하는 것은 시험을 통과하지 못했다.
 - **만든 셋의 절반은 어려운 문의다.** 짧고 깔끔한 문의만 만들면 모든 후보가 실제보다 좋아 보인다([기록](experiments/walkthrough-support-mail.md)).
 - 한 파일은 일 하나만 다룬다. 분류와 글쓰기를 같이 하면 파일을 나눈다. 용건이 둘인 입력은 `description`에 적은 규칙으로 라벨 하나를 고른다. 라벨을 모두 내야 하면 `multiple: true`를 적는다.
-- 라벨 설명이 만든 셋의 품질을 높이는지는 아직 시험하지 않았다(§8).
+- 라벨 설명은 사람이 정답을 달 때와 후보의 기본 프롬프트에 쓰려고 적는다. banking77에서는 설명을 넣어도 만든 셋이 실제에 더 가까워지지 않았다([시험](experiments/golden-set-banking77.md) 6절).
 - 운영에 들어가면 기준은 로그와 사람이 단 정답으로 옮겨 간다. 루브릭에 예외를 계속 더하는 것은 이 도구가 피하려는 방식이다.
 
 ## 2. 설계 원칙
@@ -323,7 +323,8 @@ PFN-OPE 초록만 직접 확인했고 나머지는 검색 요약 기준이다. �
 - [x] `accepted`를 정답으로 쓸 조건: **쓰지 않기로 했다.** 오판 없이 쓰는 방법은 있지만 사람 정답이 줄지 않고 늘었다 ([시험](experiments/disagreement-audit-replay.md) 9절)
 - [x] **게이트 규칙**: 에이전트 YAML 안의 `gate:` (2026-12-29 결정). 별도 파일이나 Python 콜백은 두지 않는다
 - [x] **실행 비교 CLI**: `rubricless diff run-A run-B`. 입력(로그, 보상, 후보, 설정)의 차이를 먼저, 그다음 결과의 차이를 보여준다
-- [ ] 실제 API로 `LLMInContextEstimator` 검증
+- [x] 실제 모델로 `LLMInContextEstimator` 검증: Haiku는 KNN보다 나았고 Qwen3 4B는 낫지 않았다 ([시험](experiments/llm-estimator-banking77.md))
+- [ ] Anthropic·OpenAI API 클라이언트를 실제로 돌려 보기 (API 키 필요)
 - [x] `LogSource` 규격 + 예제 소스 1개 (로컬 JSONL). `SignalAdapter`를 대체한다 (§10)
 - [x] 교란 보정: `propensity`가 있는 로그에서만 재가중 (`dr_delta`, [시험](experiments/mixed-policies-banking77.md)). 결정적 단일 정책이면 하지 않는다 (§5)
 - [x] 라우터 `gold` 단계를 연속 유사도로 확장: **만들지 않는다.** 좋은 답과 비슷한 답이 더 자주 선택된 비율이 57%에 그쳤다 ([시험](experiments/similarity-to-final.md))
@@ -336,7 +337,7 @@ PFN-OPE 초록만 직접 확인했고 나머지는 검색 요약 기준이다. �
 - [x] 채점 명령 (`rubricless score`): 만든 셋이나 정답을 단 셋으로 후보를 채점한다. 글쓰기면 답을 모아 `compare`로 넘긴다
 - [x] 정답 달기 화면 (`rubricless label`): 실제 입력의 무작위 표본에 사람이 정답을 단다. 결과를 `gold_labels`로 바로 쓴다
 - [x] 초기 루브릭 쓰는 법과 시작 가이드 (§1.2, [가이드](guide.ko.md))
-- [ ] 라벨 설명을 넣으면 만든 셋이 나아지는지 시험 (banking77은 라벨 이름만으로 시험했다)
+- [x] 라벨 설명을 넣으면 만든 셋이 나아지는지 시험: 나아지지 않았다. 평균 차이 9.4%p, 이름만 7.8%p ([시험](experiments/golden-set-banking77.md) 6절)
 - [x] 가상 에이전트로 루브릭부터 `score` / `compare`까지 써 보기 ([기록](experiments/walkthrough-support-mail.md))
 - [ ] **실제 에이전트와 실제 입력**으로 써 보기
 - [x] 입력 하나에 라벨이 여럿인 태스크: 에이전트 파일의 `multiple: true`. 답은 라벨 묶음이고 전체가 맞아야 맞은 것이다. 부분 점수는 두지 않는다 (게이트의 오류율이 한 가지 뜻만 갖게). `Evaluator`에서는 `labels=None`과 집합을 비교하는 `match_fn`을 쓴다
