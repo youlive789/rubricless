@@ -44,6 +44,14 @@ def make_candidate(text: str, spec: AgentSpec) -> Candidate:
                      client=make_client(model, max_tokens=300 if spec.labels else 8000))
 
 
+def answers_folder(runs_dir: str | Path, inputs: str | Path) -> Path:
+    """One folder per inputs file, shared by `score` and `audit`, so neither asks again for what the other has."""
+    stem = re.sub(r"[^\w.-]", "-", Path(inputs).stem)
+    folder = Path(runs_dir) / f"score-{stem}-{stable_hash(str(Path(inputs).resolve()), 6)}"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
 def collect(cand: Candidate, rows: dict[str, str], ask: Sequence[str], file: Path, labels: list[str]) -> dict[str, str]:
     """{id: raw reply} for the ids in `ask`. Label tasks keep no input texts; `compare` needs them for free text."""
     kept = read_rows(file, "output", "hash") if file.exists() else {}
@@ -124,9 +132,8 @@ def score(spec: AgentSpec, inputs: str | Path, candidates: Sequence[Candidate], 
     if labels and 0 < made < len(ask):
         raise ValueError(f"{inputs} mixes generated and real inputs; score them separately")
 
-    folder = Path(runs_dir) / f"score-{inputs.stem}-{stable_hash(str(inputs.resolve()), 6)}"
-    folder.mkdir(parents=True, exist_ok=True)
-    files = {c.name: folder / (re.sub(r"[^\w.@-]", "-", c.name) + f"-{c.version[:6]}.jsonl") for c in candidates}
+    folder = answers_folder(runs_dir, inputs)
+    files = {c.name: folder / c.file_name for c in candidates}
     replies = {c.name: collect(c, rows, ask, files[c.name], labels) for c in candidates}
     # the same records for everyone, or a candidate would gain from the ones it failed on
     used = [i for i in ask if all(i in r for r in replies.values())]

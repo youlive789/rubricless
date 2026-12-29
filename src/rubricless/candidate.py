@@ -31,6 +31,11 @@ class Candidate:
             "fn": getattr(self.predict_fn, "__name__", None),
         })
 
+    @property
+    def file_name(self) -> str:
+        """Where its answers are kept."""
+        return re.sub(r"[^\w.@-]", "-", self.name) + f"-{self.version[:6]}.jsonl"
+
     def raw_predict(self, text: str, labels: Optional[list[str]] = None) -> str:
         if self.predict_fn is not None:
             return self.predict_fn(text)

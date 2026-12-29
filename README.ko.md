@@ -37,7 +37,7 @@ rubricless는 기준을 다른 곳으로 옮깁니다. **시스템이 이미 모
 | | 정답이 있는 일 (분류, 추출) | 정답이 없는 일 (초안, 상담 답변) |
 | --- | --- | --- |
 | **출시 전** | `generate` → `score` | `generate` → `score` → `compare` |
-| **운영 중** | `label` 100건 → `score --gold`, 로그와 함께 `Evaluator`. 프롬프트를 조금 바꿨을 때는 `DisagreementAudit` | 실제 질문으로 `score` → `compare`. 채택·수정 비율 비교는 예정 |
+| **운영 중** | `label` 100건 → `score --gold`, 로그와 함께 `Evaluator`. 프롬프트를 조금 바꿨을 때는 `audit` | 실제 질문으로 `score` → `compare`. 채택·수정 비율 비교는 예정 |
 
 이 접근은 off-policy evaluation(OPE), 특히 [PFN-OPE](https://arxiv.org/abs/2610.10848)의 문제 설정에서 출발했고, 소량의 정답 셋을 계속 갱신하며 추정치를 보정합니다.
 
@@ -102,6 +102,7 @@ rubricless score router.yaml logs.jsonl ollama:qwen3:8b --gold runs/gold-ID.json
 | `generate` | 루브릭 파일에서 초기 eval 셋을 만든다. 분류면 문의(절반은 일부러 어렵게)와 정답 라벨, 글쓰기면 질문만 | 뚜렷하게 나쁜 후보를 거르는 용도. [시험](docs/experiments/golden-set-banking77.md)에서 정확도 숫자는 실제와 최대 16%p 달랐다 |
 | `score` | 후보를 돌려 가장 나은 것보다 뚜렷하게 나쁜 후보를 표시한다. `--misses`를 붙이면 틀린 문의를 보여준다. 글쓰기면 답을 모아 `compare`로 넘긴다 | 정확도(%)는 실제 입력일 때만 보여준다. 글쓰기의 답 파일에는 입력도 들어간다 |
 | `label` | 실제 입력의 무작위 표본에 사람이 정답을 붙인다. 골든셋이면서 아래 `gold_labels`로도 쓴다 | 로그에 있던 답은 보여주지 않는다. 글은 저장하지 않는다 |
+| `audit` | 운영 로그에서 후보와 운영 모델의 답이 갈린 건에만 정답을 받아 바꿔도 되는지 판정한다 | 두 답은 보여주지 않는다. 후보가 여러 개면 한 번에 모두 적는다 |
 | `compare` | 두 후보의 답을 가린 채 보여주고 "어느 쪽이 나은가"만 묻는다 | 언제 멈춰도 결과가 유효하다. 70:30이면 승패가 난 쌍이 60개쯤, 60:40이면 280개쯤 필요하다 |
 
 글쓰기(초안, 상담 답변)는 위의 라우터로 후보를 구분할 수 없으므로 `compare`로 사람이 정합니다. 직접 만든 답 파일도 쓸 수 있습니다. 한 줄에 `id`, `input`, `output`을 담은 JSON 하나씩이면 됩니다.
@@ -157,26 +158,21 @@ estimator = LLMInContextEstimator(client)   # 응답 파싱 실패 시 KNN으로
 
 ### 프롬프트를 조금 바꿨을 때
 
-분류에서는 새 후보와 운영 모델의 답이 같으면 정답을 몰라도 우열이 달라지지 않습니다. `DisagreementAudit`은 **답이 갈린 건에만** 정답을 받아 "바꿔도 된다"(`safe`)나 "나빠졌다"(`regression`)를 판정합니다. 매 건 확인하다가 판정이 나온 순간 멈춰도 유효합니다. 위 코드에 이어서:
+분류에서는 새 후보와 운영 모델의 답이 같으면 정답을 몰라도 우열이 달라지지 않습니다. `audit`은 **답이 갈린 로그에만** 정답을 물어 "바꿔도 된다"(PASS)나 "나빠졌다"(FAIL)를 판정합니다. 결론이 나면 바로 멈춥니다. 허용 폭은 결과를 보기 전에 루브릭 파일에 적습니다.
 
-```python
-import random
-
-from rubricless import DisagreementAudit, label_from_signals
-
-audit = DisagreementAudit(epsilon=0.05)          # 오답률이 5%p 넘게 늘면 안 된다. 시작 전에 정한다
-for r in random.sample(logs, len(logs)):         # 무작위 순서
-    new = ev.predict(candidates[0], r.input)
-    label, source = None, "human"
-    if audit.needs_label(new, r.output):         # 답이 갈린 건만. 로그에 정정이 있으면 그것을 쓴다
-        label, source = label_from_signals(r) or (input(f"{r.input}\n정답: "), "human")
-    audit.observe(new, r.output, label=label, source=source)
-    if audit.verdict:                            # "safe" 또는 "regression"
-        break
-print(audit.report())
+```yaml
+gate:
+  max_worse: 0.05            # 오답률이 5%p 넘게 늘면 안 된다 (기본 0.02)
+  costs:                     # 선택: 정답이 환불인데 배송으로 보내면 실수 3번으로 친다
+    환불: {배송: 3}
 ```
 
-[로컬 LLM 시험](docs/experiments/disagreement-audit-replay.md)(Qwen3 후보 30개 조합, 가상 피드백)에서 틀린 판정은 없었습니다. 프롬프트만 바꾼 8B는 답이 10%만 달라서 로그 약 390건 중 39건에만 정답을 달고 `safe`가 나왔습니다. 후보끼리 차이가 크면 아끼는 것이 별로 없고, 3%p쯤 나쁜 후보는 로그 1,500건으로도 결론이 나지 않을 때가 많았습니다. 아직 Python 코드로만 쓸 수 있고, 실제 운영 로그로는 시험하지 않았습니다.
+```bash
+rubricless audit router.yaml logs.jsonl ollama:qwen3:8b@v2.txt          # 화면에서 정답을 단다
+rubricless audit router.yaml logs.jsonl ollama:qwen3:8b@v2.txt --check  # CI용: 통과하지 못하면 종료 코드 1
+```
+
+[로컬 LLM 시험](docs/experiments/disagreement-audit-replay.md)(Qwen3 후보 30개 조합, 가상 피드백)에서 틀린 판정은 없었습니다. 프롬프트만 바꾼 8B는 답이 10%만 달라서 로그 약 390건 중 39건에만 정답을 달고 통과했습니다. 후보끼리 차이가 크면 아끼는 것이 별로 없고, 3%p쯤 나쁜 후보는 로그 1,500건으로도 결론이 나지 않을 때가 많았습니다. 실제 운영 로그로는 아직 시험하지 않았습니다.
 
 ## 로그 스키마
 
@@ -218,7 +214,7 @@ class Estimator(Protocol):
 | 단계 | 범위 | 다음 단계 게이트 |
 | --- | --- | --- |
 | **0. 기반** ✅ | 패키지 구조, 로그 스키마 v1, 테스트 | 데모 회귀 테스트 통과 |
-| **1. 분류 MVP** (진행 중) | PPI 보정 ✅, 초기 단계 명령(`generate`, `score`, `label`, `compare`) ✅, 불일치 감사 ✅ (Python 코드로만), 배포 게이트, `rubricless diff`, 실제 API 검증 | 실제 태스크 1개에서 후보 5개 이상으로 순위 일치 τ ≥ 0.6, A/A 테스트 통과 |
+| **1. 분류 MVP** (진행 중) | PPI 보정 ✅, 초기 단계 명령(`generate`, `score`, `label`, `compare`) ✅, 교체 판정(`audit`)과 게이트 ✅, `rubricless diff`, 실제 API 검증 | 실제 태스크 1개에서 후보 5개 이상으로 순위 일치 τ ≥ 0.6, A/A 테스트 통과 |
 | **2. 두 번째 태스크** | 로그 소스 플러그인, 글쓰기의 운영 비교(채택·수정·폐기 비율) | **엔진 수정 없이** 새 태스크 연결 |
 | **3. 공개와 확장** | PyPI v0.1, 공개 벤치마크, 에이전트, PFN-OPE | — |
 
@@ -229,7 +225,7 @@ class Estimator(Protocol):
 - [Amortized Off-Policy Evaluation for LLMs (PFN-OPE)](https://arxiv.org/abs/2610.10848)
 - [Off-Policy Evaluation from Logged Human Feedback](https://arxiv.org/abs/2406.10030)
 - [AutoEval Done Right: Using Synthetic Data for Model Evaluation (PPI)](https://arxiv.org/abs/2403.07008)
-- [Pay Only for Disagreement (DISCERN)](https://arxiv.org/abs/2609.17560): `DisagreementAudit`의 방법
+- [Pay Only for Disagreement (DISCERN)](https://arxiv.org/abs/2609.17560): `audit`의 방법
 - [The Partial Testimony of Logs: Evaluation under Confounded Model Choice](https://arxiv.org/abs/2605.01311)
 
 더 많은 목록은 [docs/design.md 7장](docs/design.md#7-관련-연구)에 있습니다.
