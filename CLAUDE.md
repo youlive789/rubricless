@@ -11,6 +11,7 @@ rubricless: LLM evaluation without a detailed rubric. Criteria come from product
 ```bash
 pip install -e ".[dev]"     # core dep: pydantic only
 pytest                      # pythonpath=src is set in pyproject
+ruff check                  # CI runs both, on Python 3.10 and 3.13
 rubricless demo --no-save     # synthetic end-to-end run
 rubricless schema             # JSON Schema of LogRecord v1
 rubricless generate agent.yaml --client PROVIDER:MODEL   # first eval set from the agent file
