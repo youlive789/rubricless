@@ -37,7 +37,7 @@ Before there is any feedback, you write one short file per agent and screen cand
 | | One right answer (classification, extraction) | No single right answer (drafts, support replies) |
 | --- | --- | --- |
 | **Before launch** | `generate` → `score` | `generate` → `score` → `compare` |
-| **In production** | `label` 100 inputs → `score --gold`, and `Evaluator` with the logs | `score` → `compare` on real messages; comparing accept and edit rates is planned |
+| **In production** | `label` 100 inputs → `score --gold`, and `Evaluator` with the logs; `DisagreementAudit` after a small prompt change | `score` → `compare` on real messages; comparing accept and edit rates is planned |
 
 The approach builds on off-policy evaluation (OPE), in particular the setting of [PFN-OPE](https://arxiv.org/abs/2610.10848), and corrects its estimates with a small, continuously refreshed gold set.
 
@@ -153,6 +153,29 @@ client = AnthropicClient("<model-id>")
 estimator = LLMInContextEstimator(client)   # falls back to KNN on parse errors
 ```
 
+### After a small prompt change
+
+In classification, a record where the new candidate and production give the same answer cannot make either one better, whatever the right label is. `DisagreementAudit` asks for a label **only where the answers differ** and decides between `safe` (you can switch) and `regression` (it got worse). The verdict is valid even if you check after every record and stop at the first one. Continuing the code above:
+
+```python
+import random
+
+from rubricless import DisagreementAudit, label_from_signals
+
+audit = DisagreementAudit(epsilon=0.05)          # at most 5 points more errors; decide before you start
+for r in random.sample(logs, len(logs)):         # random order
+    new = ev.predict(candidates[0], r.input)
+    label, source = None, "human"
+    if audit.needs_label(new, r.output):         # only when they differ; a logged correction is used first
+        label, source = label_from_signals(r) or (input(f"{r.input}\ncorrect label: "), "human")
+    audit.observe(new, r.output, label=label, source=source)
+    if audit.verdict:                            # "safe" or "regression"
+        break
+print(audit.report())
+```
+
+In [our test on local LLMs](docs/experiments/disagreement-audit-replay.md) (Korean; 30 pairs of Qwen3 candidates, simulated feedback) no verdict was wrong. Changing only the prompt of the 8B model changed 10% of its answers, and `safe` took about 39 labels over about 390 logs. It saves little when candidates differ a lot, and a candidate about 3 points worse often stayed undecided after 1,500 logs. It is available from Python only for now and has not been tested on real production logs.
+
 ## Log schema
 
 The schema is the project's public contract. Any service that writes these fields can be evaluated.
@@ -193,7 +216,7 @@ class Estimator(Protocol):
 | Phase | Scope | Gate to the next phase |
 | --- | --- | --- |
 | **0. Foundation** ✅ | package layout, log schema v1, tests | demo regression test passes |
-| **1. Classification MVP** (in progress) | PPI calibration ✅, early-stage commands (`generate`, `score`, `label`, `compare`) ✅, release gate, `rubricless diff`, real API validation | rank agreement τ ≥ 0.6 on one real task with ≥ 5 candidates, and the A/A test passes |
+| **1. Classification MVP** (in progress) | PPI calibration ✅, early-stage commands (`generate`, `score`, `label`, `compare`) ✅, disagreement audit ✅ (Python only), release gate, `rubricless diff`, real API validation | rank agreement τ ≥ 0.6 on one real task with ≥ 5 candidates, and the A/A test passes |
 | **2. Second task** | log source plugins, production comparison for free text (accept, edit and discard rates) | a new task plugs in **without engine changes** |
 | **3. Release & extend** | v0.1 on PyPI, public benchmark, agents, PFN-OPE | — |
 
@@ -204,6 +227,7 @@ Open design questions are tracked in [docs/design.md §8](docs/design.md#8-미�
 - [Amortized Off-Policy Evaluation for LLMs (PFN-OPE)](https://arxiv.org/abs/2610.10848)
 - [Off-Policy Evaluation from Logged Human Feedback](https://arxiv.org/abs/2406.10030)
 - [AutoEval Done Right: Using Synthetic Data for Model Evaluation (PPI)](https://arxiv.org/abs/2403.07008)
+- [Pay Only for Disagreement (DISCERN)](https://arxiv.org/abs/2609.17560): the method behind `DisagreementAudit`
 - [The Partial Testimony of Logs: Evaluation under Confounded Model Choice](https://arxiv.org/abs/2605.01311)
 
 More in [docs/design.md §7](docs/design.md#7-관련-연구).
