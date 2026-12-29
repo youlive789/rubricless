@@ -210,16 +210,16 @@ class Estimator(Protocol):
 | `KNNEstimator` | available | offline baseline; nearest inputs that logged the same output. Biased on its own; use with PPI |
 | `LLMInContextEstimator` | available, not yet validated on real APIs | logged examples in context, predicts the new reward |
 | Feedback-derived judge | on hold | extracts criteria from people's choices; [our experiments](docs/experiments/helpsteer2-concept.md) gave no evidence that it beats simple methods |
-| PFN-OPE | planned | pretrained amortized OPE estimator |
+| PFN-OPE | blocked | pretrained amortized OPE estimator; no public code or checkpoint found (December 2026) |
 
 ## Roadmap
 
 | Phase | Scope | Gate to the next phase |
 | --- | --- | --- |
 | **0. Foundation** ✅ | package layout, log schema v1, tests | demo regression test passes |
-| **1. Classification MVP** (in progress) | PPI calibration ✅, early-stage commands (`generate`, `score`, `label`, `compare`) ✅, switch decision (`audit`) with a gate ✅, `rubricless diff` ✅, real API validation | rank agreement τ ≥ 0.6 on one real task with ≥ 5 candidates, and the A/A test passes |
+| **1. Classification MVP** (in progress) | PPI calibration ✅, early-stage commands (`generate`, `score`, `label`, `compare`) ✅, switch decision (`audit`) with a gate ✅, `rubricless diff` ✅, drift alert (`drift`) ✅, validation on real logs | rank agreement τ ≥ 0.6 on one real task with ≥ 5 candidates, and the A/A test passes |
 | **2. Second task** | log source plugins ✅, production comparison for free text (`ab`) ✅ | a new task plugs in **without engine changes** |
-| **3. Release & extend** | v0.1 on PyPI, public benchmark, agents, PFN-OPE | — |
+| **3. Release & extend** | v0.1 on PyPI, decision points of agents ✅, PFN-OPE | — |
 
 Open design questions are tracked in [docs/design.md §8](docs/design.md#8-미해결-설계-과제).
 

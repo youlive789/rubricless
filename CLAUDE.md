@@ -58,7 +58,7 @@ rubricless compare a.jsonl b.jsonl   # blind comparison page (id, input, output)
 - PPI `gold_labels` must be a random draw of settled logs, never labels from the label queue.
 - Check estimator changes on both the demo and `benchmarks/banking77/coverage.py`; a KNN rule tuned on the demo alone failed badly with 77 labels.
 - No real production logs or company-specific signal names in the repo.
-- Platform (planned, `docs/design.md` §10) is a separate package. Production logs and input texts never go into its DB: a runner in the user's environment reads them through `LogSource` plugins (for runs and for labeling text), and the platform stores only source descriptors, record ids and hashes.
+- Platform (`docs/design.md` §10): decided on 2026-12-29 not to build it. If it is ever revived, it is a separate package. Production logs and input texts never go into its DB: a runner in the user's environment reads them through `LogSource` plugins (for runs and for labeling text), and the platform stores only source descriptors, record ids and hashes.
 
 ## Docs
 
