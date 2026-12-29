@@ -113,16 +113,16 @@ def format_result(r: dict) -> str:
 
 
 PAGE = page("label", """
-const T=ko?{input:'입력',q:'알맞은 라벨은?',qs:'알맞은 라벨을 모두 고르세요',next:'다음',find:'라벨 찾기',unsure:'모르겠음',back:'이전',stop:'그만하기',on:'계속하기',err:'저장하지 못했습니다. 프로그램이 켜져 있는지 확인하고 다시 눌러 주세요.'}
-:{input:'Input',q:'Which label is right?',qs:'Choose every label that applies',next:'Next',find:'Find a label',unsure:'Not sure',back:'Back',stop:'Stop',on:'Continue',err:'Not saved. Check that the program is still running and try again.'};
-async function load(n){s=await get('/pair'+(n==null?'':'?n='+n));if(s.done)return result();draw()}
+const T=ko?{input:'입력',q:'알맞은 라벨은?',qs:'알맞은 라벨을 모두 고르세요',next:'다음',wait:'모델이 다음 기록에 답하는 중입니다. 몇 분 걸릴 수 있습니다.',find:'라벨 찾기',unsure:'모르겠음',back:'이전',stop:'그만하기',on:'계속하기',err:'저장하지 못했습니다. 프로그램이 켜져 있는지 확인하고 다시 눌러 주세요.'}
+:{input:'Input',q:'Which label is right?',qs:'Choose every label that applies',next:'Next',wait:'The models are answering the next records. This can take a few minutes.',find:'Find a label',unsure:'Not sure',back:'Back',stop:'Stop',on:'Continue',err:'Not saved. Check that the program is still running and try again.'};
+async function load(n){const w=setTimeout(()=>{$('state').textContent=T.wait},1500);try{s=await get('/pair'+(n==null?'':'?n='+n))}finally{clearTimeout(w)}if(s.done)return result();draw()}
 const go=guard(load);
 const choose=guard(async c=>{const r=await fetch('/save',{method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({n:s.n,label:c,seconds:Math.round((Date.now()-started)/1000)})});if(!r.ok)throw 0;await load()});
 let shown=[],picked;
 const toggle=l=>{picked.has(l)?picked.delete(l):picked.add(l);fill()},use=l=>s.multiple?toggle(l):choose(l);
 const next=()=>{if(picked.size)choose(Object.keys(s.labels).filter(l=>picked.has(l)).join(', '))};let fill;
-function draw(){main.replaceChildren();scrollTo(0,0);started=Date.now();$('pos').textContent=s.at_most?(ko?`${s.n+1}번째, 많아야 ${s.total}건`:`${s.n+1}, at most ${s.total}`):`${s.n+1} / ${s.total}`;$('state').textContent=s.agent;
+function draw(){main.replaceChildren();scrollTo(0,0);started=Date.now();$('pos').textContent=s.total?`${s.n+1} / ${s.total}`:s.n+1;$('state').textContent=s.agent;
  const card=el('section',null,'box');card.append(el('h2',T.input),el('div',s.input,'text'));
  const all=Object.entries(s.labels),many=all.length>9,list=el('div',null,'row'),find=el('input'),done=btn(T.next,next,'main');
  picked=new Set(s.multiple&&s.saved&&s.saved!=='__unsure__'?s.saved.split(', '):[]);
