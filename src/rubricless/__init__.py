@@ -12,10 +12,10 @@ from .registry import RunRegistry, make_run_id
 from .reward import RewardDef
 from .router import Judgment, JudgmentRouter, exact_match
 from .schema import SCHEMA_VERSION, LogRecord, json_schema
-from .sources import JSONLSource, LogSource, open_source
+from .sources import DecisionSource, JSONLSource, LogSource, open_source
 
 __all__ = [
-    "AnthropicClient", "Candidate", "DisagreementAudit", "Estimator", "Evaluator", "HardConstraint", "INVALID",
+    "AnthropicClient", "Candidate", "DecisionSource", "DisagreementAudit", "Estimator", "Evaluator", "HardConstraint", "INVALID",
     "JSONLSource", "Judgment", "JudgmentRouter", "KNNEstimator", "LLMClient", "LLMInContextEstimator", "LabeledDelta",
     "LogRecord", "LogSource", "OpenAIClient", "RewardDef", "RunRegistry", "SCHEMA_VERSION",
     "cost_matrix", "exact_match", "format_report", "gold_accuracy", "json_schema", "label_from_signals", "make_run_id",
