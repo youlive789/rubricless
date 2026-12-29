@@ -112,7 +112,7 @@ def test_page_hides_both_answers(logs, tmp_path):
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/pair") as r:
             item = json.loads(r.read())
-        assert set(item) == {"n", "total", "at_most", "agent", "input", "labels", "saved"}
+        assert set(item) == {"n", "total", "at_most", "agent", "input", "labels", "multiple", "saved"}
         with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/result") as r:
             assert json.loads(r.read())["decisions"] == {"c": "undecided"}
     finally:
