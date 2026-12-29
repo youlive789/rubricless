@@ -181,6 +181,22 @@ rubricless ab reply.yaml logs.jsonl prod-v3 prod-v4 --share 0.2     # prod-v4 go
 - If a person always sees the same version, log `actor_id` too; each person then counts once.
 - Look whenever you like. A score gap of 0.1 needs about 1,000 records in both versions together.
 
+## Agents that take several steps
+
+**A choice the agent makes on the way**, such as picking a tool or handing over to a person, is a classification of its own. Log each one as a step in `trace`:
+
+```json
+{"decision": "choose_tool", "input": "what the agent saw at that moment", "output": "search_orders"}
+```
+
+Write a short rubric file for that choice and add `#name` to the log file; `label`, `score` and `audit` then work as usual.
+
+```bash
+rubricless audit choose_tool.yaml "logs.jsonl#choose_tool" ollama:qwen3:8b@v2.txt
+```
+
+A better step does not guarantee a better result overall. Check the whole with `ab`.
+
 ## When the rubric changes
 
 | Changed | Do again |

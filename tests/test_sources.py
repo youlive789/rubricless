@@ -93,3 +93,34 @@ def test_split_hides_later_logs_from_the_estimator():
     assert m["run_id"] != ev.run(CAND, logs, RD, n_sample=100)["run_id"]
     with pytest.raises(ValueError, match="both sides"):
         ev.run(CAND, logs, RD, split_at=t0)
+
+
+def test_agent_decisions_become_records_for_every_command(tmp_path, make_record, monkeypatch, capsys):
+    from rubricless.cli import main
+    runs = [make_record(i, f"task {i}", "done", {"accepted": True}, trace=[
+        {"decision": "tool", "input": f"task {i}: which tool?", "output": "search" if i % 2 else "ask",
+         "signals": {"override": True, "corrected_output": "search"} if i == 0 else {}},
+        {"note": "called the tool"},
+        {"decision": "hand_over", "input": f"task {i}: done?", "output": "no"}]) for i in range(60)]
+    path = write(tmp_path / "runs.jsonl", runs).path
+    records = list(open_source(f"{path}#tool").read())
+    assert len(records) == 60 and records[0].gold == "search" and records[1].signal_status == "none"
+    assert records[3].id == "r3#0"  # the run was accepted, but that says nothing about this step
+    assert [r.id for r in open_source(f"{path}#hand_over").fetch(["r5#2"])] == ["r5#2"]
+    with pytest.raises(ValueError, match="there are: hand_over, tool"):
+        list(open_source(f"{path}#route").read())
+    agent = tmp_path / "tool.yaml"
+    agent.write_text("agent: tool choice\ndescription: d\noutput: [search, ask]\n", encoding="utf-8")
+
+    class Client:
+        name = "fake"
+
+        def complete(self, system, user):
+            return "search" if int(user.split()[1][:-1]) % 2 else "ask"
+
+    monkeypatch.setattr("rubricless.score.make_client", lambda *a, **k: Client())
+    monkeypatch.chdir(tmp_path)
+    assert main(["audit", str(agent), "runs.jsonl#tool", "ollama:x", "--report"]) == 0
+    assert "answers differed in 0 of" in capsys.readouterr().out
+    assert main(["label", str(agent), "runs.jsonl#tool", "--report"]) == 0
+    assert "60 left" in capsys.readouterr().out

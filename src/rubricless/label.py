@@ -17,7 +17,8 @@ from . import __version__
 from .agent import AgentSpec
 from .audit import UNSURE
 from .calibration import MIN_LABELS_PER_CLASS
-from .utils import read_rows, stable_hash, wilson
+from .sources import input_rows
+from .utils import stable_hash, wilson
 from .web import local_server, page, serve
 
 
@@ -35,7 +36,7 @@ class Labeling:
             raise ValueError("this agent writes free text, which has no single right answer; use `rubricless compare`")
         if n < 1:
             raise ValueError("n must be at least 1")
-        rows = {i: r for i, r in read_rows(inputs, "input").items() if r.get("signal_status") != "pending"}
+        rows = {i: r for i, r in input_rows(inputs).items() if r.get("signal_status") != "pending"}
         if not rows:
             raise ValueError(f"{inputs}: no settled records")
         self.spec, self.rows = spec, rows

@@ -18,6 +18,7 @@ from . import __version__
 from .agent import AgentSpec
 from .candidate import INVALID, Candidate, parse_label
 from .clients import make_client
+from .sources import input_rows
 from .utils import read_rows, stable_hash, wilson
 
 WORKERS = 4
@@ -101,7 +102,7 @@ def score(spec: AgentSpec, inputs: str | Path, candidates: Sequence[Candidate], 
     inputs, labels = Path(inputs), list(spec.labels)
     if len({c.name for c in candidates}) < len(candidates):
         raise ValueError("two candidates have the same name; give their prompt files different names")
-    data = read_rows(inputs, "input")
+    data = input_rows(inputs)
     rows = {i: r["input"] for i, r in data.items()}
     if not rows:
         raise ValueError(f"{inputs}: no records")
@@ -166,7 +167,7 @@ def score(spec: AgentSpec, inputs: str | Path, candidates: Sequence[Candidate], 
 def format_misses(r: dict, inputs: str | Path) -> str:
     """Every input that a candidate still in the running got wrong, those that all got wrong first."""
     running = [n for n, s in r["scores"].items() if not s["worse_than_best"]]
-    rows = read_rows(inputs, "input")
+    rows = input_rows(inputs)
     missed = [(m, {n: x for n, x in m["answers"].items() if n in running}) for m in r["misses"]]
     missed = sorted((m for m in missed if m[1]), key=lambda m: (-len(m[1]), m[0]["expected"]))
     lines = []

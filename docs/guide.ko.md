@@ -181,6 +181,22 @@ rubricless ab reply.yaml logs.jsonl prod-v3 prod-v4 --share 0.2     # prod-v4에
 - 한 사람에게 늘 같은 버전을 보여줬다면 `actor_id`도 남깁니다. 사람마다 한 번만 셉니다.
 - 아무 때나 확인해도 됩니다. 점수 차이 0.1이면 두 버전을 합쳐 약 1,000건이 필요합니다.
 
+## 여러 단계를 거치는 에이전트
+
+도구 고르기, 사람에게 넘기기처럼 **에이전트가 중간에 하는 선택**은 각각 하나의 분류입니다. 로그의 `trace`에 단계마다 이렇게 남깁니다.
+
+```json
+{"decision": "choose_tool", "input": "그때 에이전트가 본 내용", "output": "search_orders"}
+```
+
+그 선택만을 위한 짧은 루브릭 파일을 쓰고, 파일 이름 뒤에 `#결정이름`을 붙이면 `label`, `score`, `audit`을 그대로 쓸 수 있습니다.
+
+```bash
+rubricless audit choose_tool.yaml "logs.jsonl#choose_tool" ollama:qwen3:8b@v2.txt
+```
+
+단계 하나가 나아졌다고 전체 결과가 나아지는 것은 아닙니다. 전체는 `ab`으로 확인하세요.
+
 ## 루브릭을 고쳤다면
 
 | 고친 것 | 다시 할 일 |
