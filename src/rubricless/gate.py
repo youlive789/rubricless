@@ -16,11 +16,11 @@ from typing import Optional, Sequence
 from . import __version__
 from .agent import AgentSpec
 from .audit import UNSURE, DisagreementAudit, cost_matrix, label_from_signals
-from .candidate import Candidate, parse_label
+from .candidate import Candidate
 from .label import PAGE, read_answers
 from .registry import RunRegistry, make_run_id
 from .schema import SCHEMA_VERSION
-from .score import answers_folder, collect
+from .score import answers_file, answers_folder, collect
 from .sources import LogSource, open_source
 from .utils import stable_hash
 from .web import local_server, serve
@@ -43,27 +43,27 @@ class Audit:
             raise ValueError("no settled logs")
         self.spec, self.candidates, self.runs_dir = spec, list(candidates), Path(runs_dir)
         # candidates and n are not part of the id: a label says what is right, whoever is audited
-        self.id = stable_hash([sorted(spec.labels), [[i, self.logs[i].input] for i in sorted(self.logs)]])
+        self.id = stable_hash([sorted(spec.labels) + ["multiple"] * spec.multiple, [[i, self.logs[i].input] for i in sorted(self.logs)]])
         order = sorted(self.logs)
         random.Random("audit" + self.id).shuffle(order)
         draw = order[:n]
         folder = answers_folder(runs_dir, logs if isinstance(logs, (str, Path)) else self.source.name)
-        labels, rows = list(spec.labels), {i: r.input for i, r in self.logs.items()}
-        self.logged = {i: parse_label(self.logs[i].output, labels) for i in draw}
+        rows = {i: r.input for i, r in self.logs.items()}
+        self.logged = {i: spec.read(self.logs[i].output) for i in draw}
         self.outputs: dict[str, dict[str, str]] = {}
         for c in self.candidates:
-            replies = collect(c, rows, draw, folder / c.file_name, labels)
-            self.outputs[c.name] = {i: parse_label(x, labels) for i, x in replies.items()}
+            replies = collect(c, rows, draw, answers_file(folder, c, spec), spec)
+            self.outputs[c.name] = {i: spec.read(x) for i, x in replies.items()}
         self.draw = [i for i in draw if all(i in o for o in self.outputs.values())]
         self.no_reply = len(draw) - len(self.draw)
         self.known: dict[str, tuple[str, str]] = {}  # id -> (label, where from)
         for i in self.draw:
             free = label_from_signals(self.logs[i])
-            if free and free[0] in spec.labels:
-                self.known[i] = free
+            if free and spec.is_answer(y := spec.read(free[0]) if spec.multiple else free[0]):
+                self.known[i] = y, free[1]
         if gold:
             given = json.loads(Path(gold).read_text(encoding="utf-8"))
-            if bad := sorted({str(y) for y in given.values() if y not in spec.labels}):
+            if bad := sorted({str(y) for y in given.values() if not spec.is_answer(y)}):
                 raise ValueError(f"{gold}: labels that the agent file does not have: {', '.join(bad[:5])}")
             self.known.update({i: (y, "gold") for i, y in given.items() if i in self.logs})
         self.asks = [i for i in self.draw if i not in self.known
@@ -72,7 +72,7 @@ class Audit:
         self.answers = read_answers(self.file)
 
     def save(self, n: int, label: str, seconds: float = 0) -> None:
-        if (label != UNSURE and label not in self.spec.labels) or not 0 <= n < len(self.asks):
+        if (label != UNSURE and not self.spec.is_answer(label)) or not 0 <= n < len(self.asks):
             raise ValueError(f"unknown label {label!r} or record {n}")
         rows = [{"id": self.asks[n], "label": label, "seconds": seconds}]
         if not self.file.exists():
@@ -111,7 +111,7 @@ class Audit:
             "rubricless_version": __version__, "schema_version": SCHEMA_VERSION, "agent": self.spec.agent,
             "log_window": {"n_eligible": len(self.logs), "source": self.source.describe(),
                            "hash": stable_hash([self.logs[i].model_dump(mode="json") for i in sorted(self.logs)])},
-            "gate": self.spec.gate.model_dump(), "labels": list(self.spec.labels),
+            "gate": self.spec.gate.model_dump(), "labels": list(self.spec.labels), "multiple": self.spec.multiple,
             "candidates": {c.name: c.version for c in self.candidates}, "draw": stable_hash(self.draw), "n_sample": len(self.draw),
             "gold_labels": {"n": len(used), "hash": stable_hash([used, sorted(self.known.items())])},
             "results": {n: {"decision": DECISION[a.verdict], "waiting_for_label": missing is not None, **a.report()}
@@ -154,7 +154,7 @@ def make_server(audit: Audit, port: int = 0) -> HTTPServer:
             return {"done": True}
         i = audit.asks[n]  # neither answer leaves this side
         return {"n": n, "total": len(audit.asks), "at_most": True, "agent": audit.spec.agent, "input": audit.logs[i].input,
-                "labels": audit.spec.labels, "saved": audit.answers.get(i)}
+                "labels": audit.spec.labels, "multiple": audit.spec.multiple, "saved": audit.answers.get(i)}
 
     return local_server(PAGE, item, audit.result,
                         lambda row: audit.save(int(row["n"]), row["label"], float(row.get("seconds", 0))), port)

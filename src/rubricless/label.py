@@ -41,7 +41,7 @@ class Labeling:
             raise ValueError(f"{inputs}: no settled records")
         self.spec, self.rows = spec, rows
         # n is not part of the id: a larger n continues the same draw
-        self.id = stable_hash([sorted(spec.labels), [[i, rows[i]["input"]] for i in sorted(rows)]])
+        self.id = stable_hash([sorted(spec.labels) + ["multiple"] * spec.multiple, [[i, rows[i]["input"]] for i in sorted(rows)]])
         order = sorted(rows)
         random.Random(self.id).shuffle(order)
         self.draw = order[:n]
@@ -53,7 +53,7 @@ class Labeling:
         self.answers = read_answers(self.file)
 
     def save(self, n: int, label: str, seconds: float = 0) -> None:
-        if (label != UNSURE and label not in self.spec.labels) or not 0 <= n < len(self.draw):
+        if (label != UNSURE and not self.spec.is_answer(label)) or not 0 <= n < len(self.draw):
             raise ValueError(f"unknown label {label!r} or record {n}")
         rows = [{"id": self.draw[n], "label": label, "seconds": seconds}]
         if not self.file.exists():
@@ -86,7 +86,7 @@ class Labeling:
     def result(self) -> dict:
         gold = self.gold_labels()
         done = sum(i in self.answers for i in self.draw)
-        logged = [self.rows[i]["output"] == y for i, y in gold.items() if isinstance(self.rows[i].get("output"), str)]
+        logged = [self.spec.read(self.rows[i]["output"]) == y for i, y in gold.items() if isinstance(self.rows[i].get("output"), str)]
         return {"id": self.id, "agent": self.spec.agent, "labeled": len(gold), "unsure": done - len(gold),
                 "left": len(self.draw) - done, "pool": len(self.rows),
                 "logged_right": sum(logged), "logged_wrong": len(logged) - sum(logged), "gold_file": str(self.gold_file),
@@ -113,24 +113,28 @@ def format_result(r: dict) -> str:
 
 
 PAGE = page("label", """
-const T=ko?{input:'입력',q:'알맞은 라벨은?',find:'라벨 찾기',unsure:'모르겠음',back:'이전',stop:'그만하기',on:'계속하기',err:'저장하지 못했습니다. 프로그램이 켜져 있는지 확인하고 다시 눌러 주세요.'}
-:{input:'Input',q:'Which label is right?',find:'Find a label',unsure:'Not sure',back:'Back',stop:'Stop',on:'Continue',err:'Not saved. Check that the program is still running and try again.'};
+const T=ko?{input:'입력',q:'알맞은 라벨은?',qs:'알맞은 라벨을 모두 고르세요',next:'다음',find:'라벨 찾기',unsure:'모르겠음',back:'이전',stop:'그만하기',on:'계속하기',err:'저장하지 못했습니다. 프로그램이 켜져 있는지 확인하고 다시 눌러 주세요.'}
+:{input:'Input',q:'Which label is right?',qs:'Choose every label that applies',next:'Next',find:'Find a label',unsure:'Not sure',back:'Back',stop:'Stop',on:'Continue',err:'Not saved. Check that the program is still running and try again.'};
 async function load(n){s=await get('/pair'+(n==null?'':'?n='+n));if(s.done)return result();draw()}
 const go=guard(load);
 const choose=guard(async c=>{const r=await fetch('/save',{method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({n:s.n,label:c,seconds:Math.round((Date.now()-started)/1000)})});if(!r.ok)throw 0;await load()});
-let shown=[];
+let shown=[],picked;
+const toggle=l=>{picked.has(l)?picked.delete(l):picked.add(l);fill()},use=l=>s.multiple?toggle(l):choose(l);
+const next=()=>{if(picked.size)choose(Object.keys(s.labels).filter(l=>picked.has(l)).join(', '))};let fill;
 function draw(){main.replaceChildren();scrollTo(0,0);started=Date.now();$('pos').textContent=s.at_most?(ko?`${s.n+1}번째, 많아야 ${s.total}건`:`${s.n+1}, at most ${s.total}`):`${s.n+1} / ${s.total}`;$('state').textContent=s.agent;
  const card=el('section',null,'box');card.append(el('h2',T.input),el('div',s.input,'text'));
- const all=Object.entries(s.labels),many=all.length>9,list=el('div',null,'row'),find=el('input');
- const fill=()=>{const q=find.value.trim().toLowerCase().split(/[\\s_]+/);shown=all.filter(([l,d])=>q.every(w=>(l+' '+d).toLowerCase().includes(w))).map(x=>x[0]);
-  list.replaceChildren(...shown.map((l,i)=>{const b=btn(l+(many?'':` (${i+1})`),()=>choose(l),'main'+(s.saved===l?' saved':''));
+ const all=Object.entries(s.labels),many=all.length>9,list=el('div',null,'row'),find=el('input'),done=btn(T.next,next,'main');
+ picked=new Set(s.multiple&&s.saved&&s.saved!=='__unsure__'?s.saved.split(', '):[]);
+ fill=()=>{done.disabled=!picked.size;const q=find.value.trim().toLowerCase().split(/[\\s_]+/);shown=all.filter(([l,d])=>q.every(w=>(l+' '+d).toLowerCase().includes(w))).map(x=>x[0]);
+  list.replaceChildren(...shown.map((l,i)=>{const b=btn(l+(many?'':` (${i+1})`),()=>use(l),'main'+((s.multiple?picked.has(l):s.saved===l)?' saved':''));
+   if(s.multiple)b.setAttribute('aria-pressed',picked.has(l));
    if(s.labels[l]){const d=el('div',s.labels[l]);d.style.cssText='font-weight:400;font-size:14px;color:var(--fg)';b.append(d)}return b}))};
  find.placeholder=T.find;find.setAttribute('aria-label',T.find);find.style.cssText='font:inherit;padding:8px 12px;width:100%;box-sizing:border-box;margin:10px 0';
- find.oninput=fill;find.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&shown.length===1)choose(shown[0])};fill();
+ find.oninput=fill;find.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&shown.length===1){e.stopPropagation();use(shown[0])}};fill();
  const nav=el('div',null,'row'),back=btn(T.back,()=>go(s.n-1));back.disabled=!s.n;
- nav.append(btn(T.unsure,()=>choose('__unsure__'),s.saved==='__unsure__'?'saved':''),back,btn(T.stop,guard(result)));
- const q=el('h2',T.q);q.style.marginTop='16px';main.append(card,q);if(many)main.append(find);main.append(list,nav);if(many)find.focus()}
+ if(s.multiple)nav.append(done);nav.append(btn(T.unsure,()=>choose('__unsure__'),s.saved==='__unsure__'?'saved':''),back,btn(T.stop,guard(result)));
+ const q=el('h2',s.multiple?T.qs:T.q);q.style.marginTop='16px';main.append(card,q);if(many)main.append(find);main.append(list,nav);if(many)find.focus()}
 async function result(){const r=await get('/result');s=null;main.replaceChildren();$('pos').textContent=$('state').textContent='';
  const box=el('section',null,'box'),line=x=>box.append(el('div',x));
  box.append(el('h2',ko?`${r.labeled}건에 정답을 달았습니다`:`${r.labeled} records labeled`));
@@ -139,7 +143,7 @@ async function result(){const r=await get('/result');s=null;main.replaceChildren
  if(r.logged_right+r.logged_wrong)line(ko?`로그에 있던 답은 ${r.logged_right+r.logged_wrong}건 중 ${r.logged_right}건이 맞았습니다.`:`The logged output was right in ${r.logged_right} of ${r.logged_right+r.logged_wrong}.`);
  if(r.gold_file&&r.labeled)line((ko?'정답 파일: ':'Gold labels: ')+r.gold_file);
  main.append(box);if(r.left){const d=el('div',null,'row');d.append(btn(T.on,()=>go()));main.append(d)}}
-onkeydown=e=>{if(!s||s.done||e.repeat||e.ctrlKey||e.altKey||e.metaKey||Object.keys(s.labels).length>9)return;const l=shown[+e.key-1];if(l)choose(l)};
+onkeydown=e=>{if(!s||s.done||e.repeat||e.ctrlKey||e.altKey||e.metaKey||Object.keys(s.labels).length>9)return;const l=shown[+e.key-1];if(l)use(l);else if(e.key==='Enter'&&s.multiple&&e.target===document.body)next()};
 go()""")
 
 
@@ -152,7 +156,7 @@ def make_server(labeling: Labeling, port: int = 0) -> HTTPServer:
             return {"done": True}
         i = x.draw[n]  # the logged output stays on this side
         return {"n": n, "total": len(x.draw), "agent": x.spec.agent, "input": x.rows[i]["input"],
-                "labels": x.spec.labels, "saved": x.answers.get(i)}
+                "labels": x.spec.labels, "multiple": x.spec.multiple, "saved": x.answers.get(i)}
 
     def result() -> dict:
         labeling.write_gold()

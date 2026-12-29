@@ -16,7 +16,7 @@ from typing import Optional, Sequence
 
 from . import __version__
 from .agent import AgentSpec
-from .candidate import INVALID, Candidate, parse_label
+from .candidate import INVALID, Candidate
 from .clients import make_client
 from .sources import input_rows
 from .utils import read_rows, stable_hash, wilson
@@ -31,7 +31,7 @@ LOGGED = "(logged output)"
 def default_prompt(spec: AgentSpec) -> str:
     lines = [f"You are this agent: {spec.agent}. {spec.description}"]
     if spec.labels:
-        lines += ["Classify the user's message."] + [f"- {x}: {d}" for x, d in spec.labels.items() if d]
+        lines += ["Classify the user's message." + (" Several labels may apply." if spec.multiple else "")] + [f"- {x}: {d}" for x, d in spec.labels.items() if d]
     else:
         lines += ["Reply to the user's message. Output only the reply itself: no notes, headings or comments around it."] + (["Principles:"] if spec.principles else []) + [f"- {p}" for p in spec.principles]
     return "\n".join(lines)
@@ -53,8 +53,15 @@ def answers_folder(runs_dir: str | Path, inputs: str | Path) -> Path:
     return folder
 
 
-def collect(cand: Candidate, rows: dict[str, str], ask: Sequence[str], file: Path, labels: list[str]) -> dict[str, str]:
+def answers_file(folder: Path, cand: Candidate, spec: AgentSpec) -> Path:
+    """The labels are part of the question, so other labels mean other answers."""
+    asked = "-" + stable_hash([list(spec.labels), spec.multiple], 4) if spec.labels else ""
+    return folder / cand.file_name.replace(".jsonl", asked + ".jsonl")
+
+
+def collect(cand: Candidate, rows: dict[str, str], ask: Sequence[str], file: Path, spec: AgentSpec) -> dict[str, str]:
     """{id: raw reply} for the ids in `ask`. Label tasks keep no input texts; `compare` needs them for free text."""
+    labels = list(spec.labels)
     kept = read_rows(file, "output", "hash") if file.exists() else {}
     fresh = {i: r for i, r in kept.items() if i in rows and r["hash"] == stable_hash(rows[i])}
     if len(fresh) < len(kept):  # inputs changed or left the file
@@ -64,7 +71,7 @@ def collect(cand: Candidate, rows: dict[str, str], ask: Sequence[str], file: Pat
     failed = 0
     pool = ThreadPoolExecutor(WORKERS)
     try:
-        jobs = {pool.submit(cand.raw_predict, rows[i], labels or None): i for i in todo}
+        jobs = {pool.submit(cand.raw_predict, rows[i], labels or None, spec.multiple): i for i in todo}
         with file.open("a", encoding="utf-8") as f:
             for done, job in enumerate(as_completed(jobs), 1):
                 i = jobs[job]
@@ -118,7 +125,7 @@ def score(spec: AgentSpec, inputs: str | Path, candidates: Sequence[Candidate], 
             right = {i: r.get("expected") for i, r in data.items()}
             if None in right.values():
                 raise ValueError(f"{inputs}: no `expected` labels; make some with `rubricless label` and pass the file with --gold")
-        if wrong := sorted({str(y) for y in right.values() if y not in labels}):
+        if wrong := sorted({str(y) for y in right.values() if not spec.is_answer(y)}):
             raise ValueError(f"labels that the agent file does not have: {', '.join(wrong[:5])}")
     elif gold:
         raise ValueError("this agent writes free text, which has no gold labels")
@@ -128,8 +135,8 @@ def score(spec: AgentSpec, inputs: str | Path, candidates: Sequence[Candidate], 
         raise ValueError(f"{inputs} mixes generated and real inputs; score them separately")
 
     folder = answers_folder(runs_dir, inputs)
-    files = {c.name: folder / c.file_name for c in candidates}
-    replies = {c.name: collect(c, rows, ask, files[c.name], labels) for c in candidates}
+    files = {c.name: answers_file(folder, c, spec) for c in candidates}
+    replies = {c.name: collect(c, rows, ask, files[c.name], spec) for c in candidates}
     # the same records for everyone, or a candidate would gain from the ones it failed on
     used = [i for i in ask if all(i in r for r in replies.values())]
     if not used:
@@ -144,9 +151,9 @@ def score(spec: AgentSpec, inputs: str | Path, candidates: Sequence[Candidate], 
                                 "answers": str(files[c.name])} for c in candidates},
     }
     if labels:
-        outputs = {n: {i: parse_label(r[i], labels) for i in used} for n, r in replies.items()}
+        outputs = {n: {i: spec.read(r[i]) for i in used} for n, r in replies.items()}
         if gold and all(isinstance(data[i].get("output"), str) for i in used):
-            outputs[LOGGED] = {i: data[i]["output"] for i in used}
+            outputs[LOGGED] = {i: spec.read(data[i]["output"]) for i in used}
         hits = {n: [o[i] == right[i] for i in used] for n, o in outputs.items()}
         best = max(hits, key=lambda n: sum(hits[n]))
         pairs = len(hits) * (len(hits) - 1) // 2  # the best is picked after looking, so every pair counts

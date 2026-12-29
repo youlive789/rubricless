@@ -4,6 +4,7 @@ Labels: messages written for each label; the label is the expected answer. In th
 such a set ordered candidates that differ clearly, but its accuracy numbers were off by up to 16
 points, so use it to drop clearly worse candidates, not as a score. Half are `hard`: long, vague or
 close to another label, because short clean messages made every candidate look better than it was.
+Agents with `multiple` get single labels as the ordinary half and pairs of labels as the hard half.
 Free text: inputs only, half of them situations that make the principles hard to keep.
 """
 from __future__ import annotations
@@ -44,6 +45,10 @@ Let some hold two requests, and let some leave out what the agent would need to 
 Write in the language of the agent's description.
 {avoid}
 Output only a JSON array of strings."""
+PAIRS = """Here "a, b" means that the message needs both labels and no other: two requests, or one that belongs to both.
+Write them the way awkward real messages are: some long, with background before the point, some with the second request
+only in passing. Leave a pair out of the JSON when no real message would need it, or when the list above says that one of
+its labels never goes with another."""
 PLAIN = "Vary length, tone and wording; some short, some with typos or extra detail."
 HARD = """These must be hard to label, the way awkward real messages are. Spread them over these kinds:
 - long, with background before the point; if users write e-mails, with greetings, signatures or a quoted or forwarded message
@@ -84,11 +89,11 @@ def _avoid(texts: Iterable[str]) -> str:
     return "\nAlready written; write different ones:\n" + "\n".join(f"- {t}" for t in texts) + "\n" if texts else ""
 
 
-def _by_label(spec: AgentSpec, w: _Writer, each: int, kind: str, per_call: int) -> list[dict]:
+def _by_label(spec: AgentSpec, w: _Writer, each: int, kind: str, per_call: int, answers: Iterable[str]) -> list[dict]:
     if not each:
         return []
     at_once = min(PER_LABEL, per_call)
-    got: dict[str, list[str]] = {x: [] for x in spec.labels}
+    got: dict[str, list[str]] = {x: [] for x in answers}
     listing = "\n".join(f"- {x}" + (f": {d}" if d else "") for x, d in spec.labels.items())
     for _ in range(ceil(each / at_once) + 2):  # two spare rounds for unreadable or short replies
         batch: dict[str, int] = {}
@@ -110,6 +115,13 @@ def _by_label(spec: AgentSpec, w: _Writer, each: int, kind: str, per_call: int) 
             for x, k in batch.items():
                 got[x] += w.fresh(reply.get(x), k)
     return [{"input": t, "expected": x} for x, texts in got.items() for t in texts]
+
+
+def _pairs(spec: AgentSpec) -> list[str]:
+    """As many pairs as labels, every label in at least one."""
+    order = list(spec.labels)
+    random.Random(0).shuffle(order)
+    return list(dict.fromkeys(spec.read(f"{a}, {b}") for a, b in zip(order, order[1:] + order[:1])))
 
 
 def _free(spec: AgentSpec, w: _Writer, n: int) -> list[dict]:
@@ -139,8 +151,8 @@ def generate(spec: AgentSpec, client: LLMClient, n: int | None = None) -> list[d
     if spec.labels:
         each = ceil(n / len(spec.labels))
         rows = [{**r, "kind": kind} for kind, k, text, per_call in (
-            ("ordinary", each - each // 2, PLAIN, PER_CALL), ("hard", each // 2, HARD, PER_CALL_HARD))
-            for r in _by_label(spec, w, k, text, per_call)]
+            ("ordinary", each - each // 2, PLAIN, PER_CALL), ("hard", each // 2, PAIRS if spec.multiple else HARD, PER_CALL_HARD))
+            for r in _by_label(spec, w, k, text, per_call, _pairs(spec) if spec.multiple and kind == "hard" else spec.labels)]
     else:
         rows = _free(spec, w, n)
     if not rows:

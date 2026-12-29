@@ -36,8 +36,10 @@ output:
 - Give each label one line. **The border with the label it is confused with** matters more than a list of what belongs.
 - Keep a label (`other`) for inputs that fit nowhere.
 - If two labels fit the same message, merge them or say which one wins.
-- **If one input can hold two requests, write the rule in `description`**, for example "If there are several requests, the first one decides." This is common in long inputs such as e-mails. With the rule, `generate` writes such messages too, and people label them the same way. Tasks that must return both labels are not supported yet.
+- **If one input can hold two requests, write the rule in `description`**, for example "If there are several requests, the first one decides." This is common in long inputs such as e-mails. With the rule, `generate` writes such messages too, and people label them the same way. If the agent must return both labels, add `multiple: true` instead (below).
 - Quote `yes`, `no`, `on`, `off` and numbers; YAML reads them as something else.
+
+**Several labels at once.** With `multiple: true` in the file an answer is a set of labels: `shipping, refund`. Order does not matter, and an answer counts as right only when the whole set is. `generate` then writes messages for single labels and for pairs, and the label page lets you pick more than one. If a label never goes with another, say so in its description. Labels must not contain commas, and `gate.costs` does not work with it. An agent's logs may hold `a, b` or `["a", "b"]`.
 
 ### No single right answer (free text)
 

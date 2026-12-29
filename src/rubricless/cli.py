@@ -117,8 +117,8 @@ def main(argv: list[str] | None = None) -> int:
         if spec.labels and args.n and len(rows) > args.n:
             print(f"more than {args.n}, because every label gets the same number")
         if spec.labels:
-            counts = {x: sum(r["expected"] == x for r in rows) for x in spec.labels}
-            short = [x for x, k in counts.items() if k < max(counts.values())]
+            counts = {x: sum(x in spec.split(r["expected"]) for r in rows) for x in spec.labels}
+            short = [x for x, k in counts.items() if k < max(counts.values())] if not spec.multiple else [x for x, k in counts.items() if not k]
             if short:
                 print(f"fewer than the others for: {', '.join(short)}")
             print("Use it to drop clearly worse candidates. Its accuracy numbers are not real ones.")

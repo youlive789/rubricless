@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+from .candidate import INVALID, parse_label, parse_labels
 
 
 class Gate(BaseModel):
@@ -24,6 +27,7 @@ class AgentSpec(BaseModel):
     description: str = Field(min_length=1)
     # labels, or labels with a short description each, or "text" when there is no single right answer
     output: Union[Literal["text"], list[str], dict[str, str]]
+    multiple: bool = False  # one input may need several labels; an answer is right when the whole set is
     principles: list[str] = []
     gate: Gate = Gate()
 
@@ -34,6 +38,14 @@ class AgentSpec(BaseModel):
             if len(v) < 2 or len({x.strip().lower() for x in v}) < len(v) or not all(x.strip() for x in v):
                 raise ValueError("needs at least two different, non-empty labels, or the word text")
         return v
+
+    @model_validator(mode="after")
+    def _multiple_needs_plain_labels(self) -> "AgentSpec":
+        if self.multiple and (not self.labels or self.gate.costs):
+            raise ValueError("multiple: needs labels in output, and does not work with gate.costs")
+        if self.multiple and any(re.search(r"[,;\n]", x) for x in self.labels):
+            raise ValueError("multiple: a label must not contain a comma or semicolon")
+        return self
 
     @model_validator(mode="after")
     def _costs_name_labels(self) -> "AgentSpec":
@@ -49,6 +61,17 @@ class AgentSpec(BaseModel):
         if self.output == "text":
             return {}
         return dict(self.output) if isinstance(self.output, dict) else {x: "" for x in self.output}
+
+    def read(self, raw: str) -> str:
+        """An answer in its one written form (several labels: in the file's order, joined by ", "), or INVALID."""
+        return (parse_labels if self.multiple else parse_label)(raw, list(self.labels))
+
+    def is_answer(self, x: object) -> bool:
+        """Is this exactly an answer the agent may give?"""
+        return isinstance(x, str) and x != INVALID and (self.read(x) == x if self.multiple else x in self.labels)
+
+    def split(self, answer: str) -> list[str]:
+        return answer.split(", ") if self.multiple else [answer]
 
 
 def load_agent(path: str | Path) -> AgentSpec:
