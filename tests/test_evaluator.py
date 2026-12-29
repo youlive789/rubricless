@@ -108,3 +108,38 @@ def test_gold_labels_are_inputs_and_must_be_settled_logs(make_record):
         run(gold_labels={"r4": "account"})  # r4 is pending
     with pytest.raises(ValueError, match="at least 10 labeled"):
         run(gold_labels={"r0": "billing"})
+
+
+def test_trusted_looks_at_the_size_of_delta_too():
+    """The right order is not enough: an estimator that is off by a lot must not be called trusted."""
+    sc = Scenario()
+
+    class Rosy(KNNEstimator):
+        def predict(self, x, y, ctx, rewards):
+            return super().predict(x, y, ctx, rewards) + 0.8
+
+    cands = [Candidate("good", predict_fn=sc.model("good", 0.9)), Candidate("bad", predict_fn=sc.model("bad", 0.4))]
+    logs = sc.logs[:600]
+    gold = {r.id: sc.truth[r.input] for r in random.Random(1).sample(logs, 150)}
+    gold_set = [(r.input, sc.truth[r.input]) for r in logs[:100]]
+    m = Evaluator(DEMO_LABELS, Rosy()).run(cands, logs, REWARD_V1, n_sample=200, gold_labels=gold, gold_set=gold_set)
+    assert m["calibration"]["rank_agreement_kendall_tau"] == 1.0
+    assert m["calibration"]["delta_off"] and not m["calibration"]["trusted"]
+    assert {n: r["decision"] for n, r in m["results"].items()} == {"good": "pass", "bad": "fail"}
+
+
+def test_diff_shows_inputs_and_results(tmp_path, make_record, capsys):
+    from rubricless.cli import main
+    ev = Evaluator(LABELS, KNNEstimator(), registry=RunRegistry(tmp_path))
+    keep, change = Candidate("keep", predict_fn=lambda x: "billing"), Candidate("change", predict_fn=lambda x: "billing")
+    a = ev.run([keep, change], _logs(make_record), RD, n_sample=4)
+    change = Candidate("change", system_prompt="new", predict_fn=lambda x: "account")
+    b = ev.run([keep, change, Candidate("extra", predict_fn=lambda x: "account")], _logs(make_record), RD, n_sample=4)
+    assert main(["diff", a["run_id"], b["run_id"], "--runs-dir", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "keep: the same" in out and "change (its prompt or model changed)" in out and "kinds.exact" in out
+    assert f"extra: only in {b['run_id']}" in out and "candidates.change:" in out
+    assert main(["diff", a["run_id"], a["run_id"], "--runs-dir", str(tmp_path)]) == 0
+    assert "inputs: the same" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        main(["diff", a["run_id"], "run-none", "--runs-dir", str(tmp_path)])

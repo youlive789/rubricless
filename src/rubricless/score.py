@@ -10,7 +10,7 @@ import re
 import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from math import comb, sqrt
+from math import comb
 from pathlib import Path
 from typing import Optional, Sequence
 
@@ -18,7 +18,7 @@ from . import __version__
 from .agent import AgentSpec
 from .candidate import INVALID, Candidate, parse_label
 from .clients import make_client
-from .utils import read_rows, stable_hash
+from .utils import read_rows, stable_hash, wilson
 
 WORKERS = 4
 # In a row: a refused message must not block the rest, but a used-up plan or a wrong key must stop.
@@ -94,12 +94,6 @@ def paired_p(a: Sequence[bool], b: Sequence[bool]) -> float:
     only_a, only_b = sum(x and not y for x, y in zip(a, b)), sum(y and not x for x, y in zip(a, b))
     n = only_a + only_b
     return min(1.0, 2 * sum(comb(n, k) for k in range(max(only_a, only_b), n + 1)) / 2 ** n)
-
-
-def wilson(k: int, n: int) -> tuple[float, float]:
-    z, p = 1.96, k / n
-    d, c, h = 1 + z * z / n, p + z * z / 2 / n, z * sqrt(p * (1 - p) / n + z * z / 4 / n / n)
-    return (c - h) / d, (c + h) / d
 
 
 def score(spec: AgentSpec, inputs: str | Path, candidates: Sequence[Candidate], gold: Optional[str | Path] = None,

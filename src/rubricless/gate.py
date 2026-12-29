@@ -17,7 +17,7 @@ from . import __version__
 from .agent import AgentSpec
 from .audit import UNSURE, DisagreementAudit, cost_matrix, label_from_signals
 from .candidate import Candidate, parse_label
-from .label import PAGE
+from .label import PAGE, read_answers
 from .registry import RunRegistry, make_run_id
 from .schema import SCHEMA_VERSION
 from .score import answers_folder, collect
@@ -69,12 +69,7 @@ class Audit:
         self.asks = [i for i in self.draw if i not in self.known
                      and any(o[i] != self.logged[i] for o in self.outputs.values())]
         self.file = self.runs_dir / f"audit-{self.id}.jsonl"
-        self.answers: dict[str, str] = {}
-        if self.file.exists():
-            for line in self.file.read_text(encoding="utf-8").split("\n"):
-                row = json.loads(line) if line else {}
-                if "label" in row:
-                    self.answers[row["id"]] = row["label"]  # the last answer counts
+        self.answers = read_answers(self.file)
 
     def save(self, n: int, label: str, seconds: float = 0) -> None:
         if (label != UNSURE and label not in self.spec.labels) or not 0 <= n < len(self.asks):

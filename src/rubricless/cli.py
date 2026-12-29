@@ -22,6 +22,11 @@ def main(argv: list[str] | None = None) -> int:
     p_runs = sub.add_parser("runs", help="list saved runs")
     p_runs.add_argument("--runs-dir", default="runs")
 
+    p_diff = sub.add_parser("diff", help="what changed between two saved runs")
+    p_diff.add_argument("a", help="run id, as printed by `rubricless runs`")
+    p_diff.add_argument("b")
+    p_diff.add_argument("--runs-dir", default="runs")
+
     p_gen = sub.add_parser("generate", help="write a first eval set from an agent file, before real inputs exist")
     p_gen.add_argument("agent", help="YAML or JSON file with agent, description, output")
     p_gen.add_argument("--client", required=True, metavar="PROVIDER:MODEL",
@@ -34,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     p_lab.add_argument("inputs", help="JSONL file with id, input; logs in the rubricless schema work as they are")
     p_lab.add_argument("--n", type=int, default=100, help="how many to draw; a larger number continues the same draw")
     p_lab.add_argument("--runs-dir", default="runs", help="where labels are saved (record ids only, no texts)")
+    p_lab.add_argument("--by", default="", metavar="NAME", help="a second person labels the same records; shows how often the two agree")
     p_lab.add_argument("--report", action="store_true", help="only print the result so far")
 
     p_score = sub.add_parser("score", help="run candidates on a set: count right answers, or collect free text for compare")
@@ -74,6 +80,13 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "runs":
         for run_id in RunRegistry(args.runs_dir).list():
             print(run_id)
+    elif args.cmd == "diff":
+        from .diff import format_diff
+
+        try:
+            print(format_diff(*(RunRegistry(args.runs_dir).load(x) for x in (args.a, args.b))))
+        except OSError as e:
+            parser.error(f"no such run: {e.filename}")
     elif args.cmd == "generate":
         from .agent import load_agent
         from .clients import make_client
@@ -105,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         from .label import Labeling, format_result, run
 
         try:
-            labeling = Labeling(load_agent(args.agent), args.inputs, args.n, args.runs_dir)
+            labeling = Labeling(load_agent(args.agent), args.inputs, args.n, args.runs_dir, args.by)
         except (OSError, ValueError) as e:
             parser.error(str(e))
         if not args.report:

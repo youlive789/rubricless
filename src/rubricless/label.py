@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 from http.server import HTTPServer
 from pathlib import Path
 from typing import Optional
@@ -16,12 +17,20 @@ from . import __version__
 from .agent import AgentSpec
 from .audit import UNSURE
 from .calibration import MIN_LABELS_PER_CLASS
-from .utils import read_rows, stable_hash
+from .utils import read_rows, stable_hash, wilson
 from .web import local_server, page, serve
 
 
+def read_answers(file: Path) -> dict[str, str]:
+    """{record id: label}; the last answer to a record counts."""
+    if not file.exists():
+        return {}
+    rows = [json.loads(line) for line in file.read_text(encoding="utf-8").split("\n") if line]
+    return {r["id"]: r["label"] for r in rows if "label" in r}
+
+
 class Labeling:
-    def __init__(self, spec: AgentSpec, inputs: str | Path, n: int = 100, out_dir: str | Path = "runs"):
+    def __init__(self, spec: AgentSpec, inputs: str | Path, n: int = 100, out_dir: str | Path = "runs", by: str = ""):
         if not spec.labels:
             raise ValueError("this agent writes free text, which has no single right answer; use `rubricless compare`")
         if n < 1:
@@ -35,14 +44,12 @@ class Labeling:
         order = sorted(rows)
         random.Random(self.id).shuffle(order)
         self.draw = order[:n]
-        self.file = Path(out_dir) / f"label-{self.id}.jsonl"
-        self.gold_file = Path(out_dir) / f"gold-{self.id}.json"
-        self.answers: dict[str, str] = {}
-        if self.file.exists():
-            for line in self.file.read_text(encoding="utf-8").split("\n"):
-                row = json.loads(line) if line else {}
-                if "label" in row:
-                    self.answers[row["id"]] = row["label"]  # the last answer counts
+        if by and not re.fullmatch(r"[\w.]+", by):
+            raise ValueError("the name of a labeler may only have letters, digits, _ and .")
+        tail = f"-by-{by}" if by else ""  # everyone gets the same draw in the same order
+        self.file = Path(out_dir) / f"label-{self.id}{tail}.jsonl"
+        self.gold_file = Path(out_dir) / f"gold-{self.id}{tail}.json"
+        self.answers = read_answers(self.file)
 
     def save(self, n: int, label: str, seconds: float = 0) -> None:
         if (label != UNSURE and label not in self.spec.labels) or not 0 <= n < len(self.draw):
@@ -63,13 +70,26 @@ class Labeling:
         if gold := self.gold_labels():
             self.gold_file.write_text(json.dumps(gold, ensure_ascii=False, indent=1), encoding="utf-8")
 
+    def agreement(self) -> dict:
+        """{other labeler: [same, both labeled, ids they see differently]}. Unsure answers are left out."""
+        mine, out = self.gold_labels(), {}
+        for file in sorted(self.file.parent.glob(f"label-{self.id}*.jsonl")):
+            if file.name == self.file.name:
+                continue
+            other = {i: y for i, y in read_answers(file).items() if y != UNSURE and i in mine}
+            differ = sorted(i for i, y in other.items() if y != mine[i])
+            if other:
+                out[file.stem.partition("-by-")[2] or "first labeler"] = [len(other) - len(differ), len(other), differ]
+        return out
+
     def result(self) -> dict:
         gold = self.gold_labels()
         done = sum(i in self.answers for i in self.draw)
         logged = [self.rows[i]["output"] == y for i, y in gold.items() if isinstance(self.rows[i].get("output"), str)]
         return {"id": self.id, "agent": self.spec.agent, "labeled": len(gold), "unsure": done - len(gold),
                 "left": len(self.draw) - done, "pool": len(self.rows),
-                "logged_right": sum(logged), "logged_wrong": len(logged) - sum(logged), "gold_file": str(self.gold_file)}
+                "logged_right": sum(logged), "logged_wrong": len(logged) - sum(logged), "gold_file": str(self.gold_file),
+                "agreement": self.agreement()}
 
 
 def format_result(r: dict) -> str:
@@ -82,6 +102,10 @@ def format_result(r: dict) -> str:
                          "label more with a larger --n")
     if r["unsure"]:
         lines.append("  unsure records are left out, so results describe the clearer inputs only")
+    for who, (same, both, differ) in r["agreement"].items():
+        lo, hi = wilson(same, both)
+        lines.append(f"  agrees with {who} on {same} of {both} = {same / both:.0%} [{lo:.0%}, {hi:.0%}]"
+                     + (f"; look at: {', '.join(differ[:10])}" if differ else ""))
     if r["labeled"]:
         lines.append(f"  gold labels: {r['gold_file']}")
     return "\n".join(lines)

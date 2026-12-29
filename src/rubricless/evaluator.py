@@ -11,7 +11,8 @@ from datetime import datetime
 from typing import Optional, Sequence, Union
 
 from . import __version__
-from .calibration import GoldSet, LabeledDelta, gold_accuracy, ppi_delta, rank_agreement
+from .audit import cost_matrix
+from .calibration import GoldSet, LabeledDelta, decide, gold_accuracy, ppi_delta, rank_agreement
 from .candidate import Candidate, parse_label
 from .constraints import HardConstraint
 from .estimators.base import Estimator
@@ -42,7 +43,9 @@ class Evaluator:
                  match_fn: MatchFn = exact_match,
                  cache_path: Optional[str] = None,
                  registry: Optional[RunRegistry] = None,
-                 n_bootstrap: int = 300):
+                 n_bootstrap: int = 300,
+                 costs: Optional[dict[str, dict[str, float]]] = None):
+        """costs: right label -> wrong answer -> how bad, as in the agent file's `gate.costs`. Used by PPI only."""
         self.labels = labels
         self.estimator = estimator
         self.constraints = constraints
@@ -50,6 +53,8 @@ class Evaluator:
         self.cache_path = cache_path
         self.registry = registry
         self.n_bootstrap = n_bootstrap
+        self.costs = costs or {}
+        self._cost = cost_matrix({(out, right): c for right, row in self.costs.items() for out, c in row.items()})
         self._cache: dict[str, str] = {}
         if cache_path and os.path.exists(cache_path):
             with open(cache_path, encoding="utf-8") as f:
@@ -134,6 +139,10 @@ class Evaluator:
                    for c in candidates}
             calibration = rank_agreement({r.name: r.value for r in results}, acc)
             calibration["gold_n"] = len(gold_set)
+            # tau sees the order only; the size of the raw delta can still be far off
+            off = [r.name for r in results if r.ppi and not r.ppi["ci95"][0] <= r.delta <= r.ppi["ci95"][1]]
+            calibration["delta_off"] = off
+            calibration["trusted"] = calibration["trusted"] and not off
             self._save_cache()
 
         manifest = {
@@ -153,6 +162,7 @@ class Evaluator:
             "n_sample": len(sample),
             "seed": seed,
             "n_bootstrap": self.n_bootstrap,
+            "costs": self.costs,
             "gold_set_hash": stable_hash(list(gold_set)) if gold_set else None,
             "gold_labels": {"n": len(gold_labels), "hash": stable_hash(gold_labels)}
             if gold_labels else None,
@@ -161,6 +171,7 @@ class Evaluator:
                                  "delta": round(r.delta, 4),
                                  "delta_ci95": [round(x, 4) for x in r.delta_ci95],
                                  "ppi": r.ppi,
+                                 "decision": decide(r.ppi),
                                  "kinds": r.kinds} for r in results},
             "calibration": calibration,
             "to_label_count": len(to_label),
@@ -207,7 +218,8 @@ class Evaluator:
             gold = gold_labels[j.record_id]
             labeled.append(LabeledDelta(
                 diff, rewards[i], self.match_fn(eligible[i].output, gold),
-                self.match_fn(j.output, gold), j.reward if j.kind == "constraint" else None))
+                self.match_fn(j.output, gold), j.reward if j.kind == "constraint" else None,
+                self._cost(eligible[i].output, gold), self._cost(j.output, gold)))
         return ppi_delta(unlabeled, labeled, self.n_bootstrap, rng)
 
     @staticmethod
@@ -246,10 +258,10 @@ def format_report(m: dict) -> str:
         if r["ppi"]:
             p = r["ppi"]
             lines.append(f"PPI {name:<14} Δ {p['delta']:+.3f}  [{p['ci95'][0]:+.3f}, "
-                         f"{p['ci95'][1]:+.3f}]  λ={p['lambda']}")
+                         f"{p['ci95'][1]:+.3f}]  λ={p['lambda']}  -> {r['decision']}")
     c = m.get("calibration")
     if c:
         lines.append(f"gold acc: {c['gold_accuracy']}  tau={c['rank_agreement_kendall_tau']}"
-                     f"  trusted={c['trusted']}")
+                     f"  trusted={c['trusted']}" + (f"  (delta size off: {', '.join(c['delta_off'])})" if c.get("delta_off") else ""))
     lines.append(f"label queue: {m['to_label_count']}")
     return "\n".join(lines)
