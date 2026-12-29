@@ -19,6 +19,7 @@ rubricless label agent.yaml inputs.jsonl   # a person labels a random draw of re
 rubricless score agent.yaml set.jsonl PROVIDER:MODEL[@prompt.txt] ... [--gold gold.json]
 rubricless audit agent.yaml logs.jsonl PROVIDER:MODEL[@prompt.txt] ... [--check]   # may it replace production?
 rubricless ab agent.yaml logs.jsonl OLD NEW [--share 0.5]   # two versions served side by side
+rubricless drift agent.yaml logs.jsonl [--since DATE] [--check]   # has production changed?
 rubricless compare a.jsonl b.jsonl   # blind comparison page (id, input, output)
 ```
 
@@ -35,6 +36,7 @@ rubricless compare a.jsonl b.jsonl   # blind comparison page (id, input, output)
 - `audit.py` — `DisagreementAudit`: classification only. Labels only where candidate and production disagree; anytime-valid SAFE(ε)/REGRESSION via empirical-Bernstein confidence sequences (DISCERN). No estimator. `label_from_signals` uses corrections as free labels; `accepted` stays off by default (15% rubber-stamping made an equal candidate a regression in 200/200 streams; a safe two-pass rule cost more labels, see section 9 of the record). An addition to PPI, not a replacement: it saves labels only when answers mostly agree. Its labels are not a random draw, so never use them as `gold_labels`. Check with `benchmarks/banking77/audit_replay.py` and `audit_llm.py` (needs saved predictions).
 - `gate.py` — `rubricless audit`: runs candidates on a draw of the logs and asks for labels only where they differ from production, using `audit.py`. Settings are in the agent file's `gate:`. The page must never receive either answer. Candidates in one call share `alpha`.
 - `ab.py` — `rubricless ab`: kept/edited/dropped for two versions served at random. No verdict when the assignment does not fit the declared shares; do not weaken that check. Repeat `benchmarks/ab/simulate.py` after changing it.
+- `drift.py` — `rubricless drift`: feedback score and label shares since a date against before, by a Bayes factor that may be checked daily. Repeat `benchmarks/drift/simulate.py` after changing `moved`.
 - `compare.py` — `rubricless compare`: a person picks between two candidates blind. Separate from the engine; the interval must stay valid under optional stopping (`test_interval_holds_when_looking_after_every_pick`). Answers files never contain texts.
 - `agent.py` — `AgentSpec`, the one file per agent (YAML via the optional `yaml` extra, or JSON). Read answers with `spec.read`, never `parse_label` directly: with `multiple: true` an answer is a set of labels in one written form.
 - `generate.py` — `rubricless generate`: messages per label (half `ordinary`, half `hard`), or questions only for free text. After changing its prompts, repeat the banking77 ordering check (`docs/experiments/golden-set-banking77.md`). For screening candidates, never an accuracy score.

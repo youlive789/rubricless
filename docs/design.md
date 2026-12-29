@@ -340,7 +340,7 @@ PFN-OPE 초록만 직접 확인했고 나머지는 검색 요약 기준이다. �
 - [x] 글쓰기 태스크의 운영 비교: 두 후보를 나눠 내보냈을 때 채택·수정·폐기의 차이와 구간 (`rubricless ab`, [모의 시험](experiments/ab-simulation.md))
 - [ ] 피드백 유도 루브릭 judge (보류)
 - [x] 에이전트 결정 지점 어댑터: `logs.jsonl#결정이름` (`DecisionSource`). `trace`는 레코드 안에 중첩으로 둔다. 별도 테이블은 로그 계약이 둘로 늘어난다
-- [ ] 평가기 메타 평가 + 드리프트 경보
+- [x] 드리프트 경보: `rubricless drift`. 날짜 앞뒤의 피드백 점수와 라벨 비율을 비교한다 ([모의 시험](experiments/drift-simulation.md)). 평가기 메타 평가는 따로 만들지 않는다. 추정치가 정답과 어긋나는지는 `Evaluator`의 `trusted`와 `delta_off`가 이미 본다
 - [ ] 비용 관리: 샘플 크기 자동 조절, 2단 추정기, 비동기 배치
 - [ ] 라벨링 큐(후보끼리 갈린 건)용 화면. 무작위 표본은 `rubricless label`로 된다
 - [ ] PFN-OPE 플러그인 (코드·체크포인트 공개 여부 확인)

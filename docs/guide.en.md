@@ -199,6 +199,14 @@ rubricless audit choose_tool.yaml "logs.jsonl#choose_tool" ollama:qwen3:8b@v2.tx
 
 A better step does not guarantee a better result overall. Check the whole with `ab`.
 
+**Watch it after the switch.** Run this once a day; `--check` exits with 1 when something changed:
+
+```bash
+rubricless drift router.yaml logs.jsonl --since 2026-05-01 --check
+```
+
+It compares the logs since that date with the ones before: the feedback score, and for labels how often each one is given. About 500 new logs show a drop of 0.15 in the score; 0.05 takes thousands ([simulation](experiments/drift-simulation.md), Korean). When it fires, look at new inputs first: `label` a fresh draw and `score` again. Without `--since` it looks at the last seven days.
+
 ## When the rubric changes
 
 | Changed | Do again |

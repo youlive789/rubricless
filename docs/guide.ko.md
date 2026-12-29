@@ -199,6 +199,14 @@ rubricless audit choose_tool.yaml "logs.jsonl#choose_tool" ollama:qwen3:8b@v2.tx
 
 단계 하나가 나아졌다고 전체 결과가 나아지는 것은 아닙니다. 전체는 `ab`으로 확인하세요.
 
+**바꾼 뒤에는 지켜봅니다.** 하루에 한 번 돌리면 됩니다. `--check`를 붙이면 달라졌을 때 종료 코드 1로 끝납니다.
+
+```bash
+rubricless drift router.yaml logs.jsonl --since 2026-05-01 --check
+```
+
+그 날짜 앞뒤의 로그에서 피드백 점수를, 라벨 태스크면 라벨별 비율도 비교합니다. 점수가 0.15 떨어진 것은 새 로그 500건 정도면 보이고, 0.05는 수천 건이 필요합니다([모의 시험](experiments/drift-simulation.md)). 경보가 울리면 새 입력부터 봅니다. `label`로 새로 뽑아 정답을 달고 `score`를 다시 돌리세요. `--since`가 없으면 마지막 7일을 봅니다.
+
 ## 루브릭을 고쳤다면
 
 | 고친 것 | 다시 할 일 |
