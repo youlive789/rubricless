@@ -4,8 +4,8 @@ Not a trained model — verify it with the calibration layer before trusting it.
 """
 from __future__ import annotations
 
-import json
 import re
+import warnings
 from typing import Optional, Sequence
 
 from ..clients import LLMClient
@@ -28,7 +28,8 @@ class LLMInContextEstimator:
         self.client = client
         self.k = k
         self.fallback = fallback or KNNEstimator()
-        self.name = f"llm-icl-v1:{client.name}:k{k}:{stable_hash(SYSTEM)}"
+        self.fell_back = 0  # predictions that came from the fallback; many of them means this is not an LLM result
+        self.name = f"llm-icl-v2:{client.name}:k{k}:{stable_hash(SYSTEM)}"
 
     def build_prompt(self, x: str, y: str,
                      ctx: Sequence[LogRecord], rewards: Sequence[float]) -> str:
@@ -51,7 +52,10 @@ class LLMInContextEstimator:
                 ctx: Sequence[LogRecord], rewards: Sequence[float]) -> float:
         try:
             raw = self.client.complete(SYSTEM, self.build_prompt(x, y, ctx, rewards))
-            value = float(json.loads(re.search(r"\{.*\}", raw, re.S).group(0))["reward"])
+            # not json.loads: models copy the "+1.00" of the past cases, which is not JSON
+            value = float(re.search(r'"reward"\s*:\s*"?([+-]?\d+(?:\.\d+)?)', raw).group(1))
             return max(min(rewards), min(max(rewards), value))
-        except Exception:
+        except Exception as e:
+            self.fell_back += 1
+            warnings.warn(f"{self.client.name}: no usable reward, KNN used instead (count in fell_back): {type(e).__name__}", stacklevel=2)
             return self.fallback.predict(x, y, ctx, rewards)
