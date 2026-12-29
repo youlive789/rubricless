@@ -12,7 +12,7 @@ from typing import Optional, Sequence, Union
 
 from . import __version__
 from .audit import cost_matrix
-from .calibration import GoldSet, LabeledDelta, decide, gold_accuracy, ppi_delta, rank_agreement
+from .calibration import GoldSet, LabeledDelta, ServedDelta, decide, dr_delta, gold_accuracy, ppi_delta, rank_agreement
 from .candidate import Candidate, parse_label
 from .constraints import HardConstraint
 from .estimators.base import Estimator
@@ -35,6 +35,7 @@ class CandidateResult:
     kinds: dict[str, int]
     judgments: list[Judgment] = field(repr=False, default_factory=list)
     ppi: Optional[dict] = None       # bias-corrected delta; needs gold_labels
+    dr: Optional[dict] = None        # bias-corrected delta; needs logs of several policies with propensity
 
 
 class Evaluator:
@@ -117,18 +118,27 @@ class Evaluator:
         router = JudgmentRouter(reward_def, self.estimator, self.constraints, self.match_fn)
 
         results: list[CandidateResult] = []
+        # one policy that always gives the same output (propensity 1) tells nothing about other outputs
+        mixed = all(r.propensity for r in sample) and any(r.propensity < 1 for r in sample)
         for cand in candidates:
-            judgments = []
+            judgments, served = [], []
             for rec in [*sample, *extra]:
                 i = index[rec.id]
                 ctx = eligible[:i] + eligible[i + 1:] if past is None else [eligible[j] for j in past]
                 ctx_rw = rewards[:i] + rewards[i + 1:] if past is None else [rewards[j] for j in past]
-                judgments.append(router.judge(rec, self.predict(cand, rec.input), ctx, ctx_rw))
+                j = router.judge(rec, self.predict(cand, rec.input), ctx, ctx_rw)
+                judgments.append(j)
+                if mixed and len(served) < len(sample):
+                    same = j.kind != "constraint" and self.match_fn(j.output, rec.output)
+                    guess = j.reward if j.kind in ("constraint", "estimated") else self.estimator.predict(rec.input, j.output, ctx, ctx_rw)
+                    served.append(ServedDelta(guess, rewards[i], 1 / rec.propensity if same else 0.0, j.kind == "constraint"))
             res = self._summarize(cand, judgments[:len(sample)], logged, rng)
             if gold_labels:
                 # own generator: adding labels must not change the uncorrected numbers
                 res.ppi = self._ppi(judgments, eligible, rewards, index, gold_labels,
                                     random.Random(seed))
+            if mixed:
+                res.dr = dr_delta(served, self.n_bootstrap, random.Random(seed))
             results.append(res)
         self._save_cache()
 
@@ -171,7 +181,8 @@ class Evaluator:
                                  "delta": round(r.delta, 4),
                                  "delta_ci95": [round(x, 4) for x in r.delta_ci95],
                                  "ppi": r.ppi,
-                                 "decision": decide(r.ppi),
+                                 "dr": r.dr,
+                                 "decision": decide(r.ppi, r.dr),
                                  "kinds": r.kinds} for r in results},
             "calibration": calibration,
             "to_label_count": len(to_label),

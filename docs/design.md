@@ -103,7 +103,7 @@ flowchart TD
     C[후보 레지스트리<br/>프롬프트 × 모델] --> E
     R[보상 정의<br/>가중치·버전] --> E
     subgraph E[평가 엔진]
-        CF[교란 보정*] --> J[판정 라우터<br/>제약 → 일치 → 정정 → 추정]
+        CF[교란 보정] --> J[판정 라우터<br/>제약 → 일치 → 정정 → 추정]
         J --> K[KNN]
         J --> I[LLM ICL judge]
         J --> F[피드백 유도 judge*]
@@ -176,7 +176,7 @@ flowchart TD
 | `compare_served` | `ab.py` | 나눠 내보낸 두 버전의 채택·수정·폐기 비교. 매 건 확인해도 유효한 구간 | 구현 |
 | `Comparison` | `compare.py` | 사람이 두 후보를 가린 채 비교. 엔진과 별개 | 구현 |
 | `LogSource` | `sources.py` | 로그를 있는 자리에서 읽는 규격. 로컬 JSONL 구현(`JSONLSource`, `adapt`로 서비스 형식 변환). S3 등은 외부 플러그인 (`package.module:name`) | 구현 |
-| `ConfoundingCorrector` | — | 선택 이유로 재가중 | 미구현 |
+| `dr_delta` | `calibration.py` | 여러 정책이 알려진 확률로 섞인 로그에서 편향 보정. 정답 라벨이 필요 없다 | 구현 |
 | `Gate`, `Audit` | `agent.py`, `gate.py` | 에이전트 파일의 `gate:`(허용 폭, 오판 확률, 실수별 비용)와 교체 판정 명령 `rubricless audit`. 매니페스트를 남긴다 | 구현 |
 
 판정 순서
@@ -248,7 +248,7 @@ PPI 보정 (`ppi_delta`). 입력은 `gold_labels` = {레코드 id: 정답}이다
 - τ는 순위만 본다. τ가 높아도(`trusted=True`) Δ의 크기는 크게 틀릴 수 있다 (banking77에서 확인)
 - `estimated` 비중이 높을수록 Δ는 추정기 품질에 좌우된다. 매니페스트의 `kinds`를 함께 본다
 
-교란과 지지 범위(overlap). 운영 정책이 하나이고 결정적이면, 로그에는 다른 출력이 받았을 보상이 없다. `selection_reason` 재가중이나 IPS는 여러 정책이 알려진 확률로 섞여 배포됐을 때(`propensity` 기록)만 가능하다. 그 전까지 교란 보정은 하지 않고, 소량 탐색 트래픽이나 섀도 로깅을 권장한다. 사람의 피드백은 운영 출력을 보고 남긴 것이라 그 출력에 끌린다(anchoring)는 점도 한계로 둔다.
+교란과 지지 범위(overlap). 운영 정책이 하나이고 결정적이면, 로그에는 다른 출력이 받았을 보상이 없다. `selection_reason` 재가중이나 IPS는 여러 정책이 알려진 확률로 섞여 배포됐을 때(`propensity` 기록)만 가능하다. 모든 표본에 `propensity`가 있고 1보다 작은 것이 있으면 `Evaluator`가 자동으로 이중 강건 보정(`dr`)을 한다. 겹침(후보의 답이 로그에 나올 수 있었던 비율)이 0.9 미만이면 판정에 쓰지 않는다. `selection_reason`만으로는 보정하지 않는다. 그런 로그가 없으면 소량 탐색 트래픽이나 섀도 로깅을 권장한다. 사람의 피드백은 운영 출력을 보고 남긴 것이라 그 출력에 끌린다(anchoring)는 점도 한계로 둔다.
 
 나눠 내보낸 두 버전의 비교 (`rubricless ab`). 새 글에 대한 반응은 실제로 내보내야만 알 수 있으므로, 정답이 없는 일의 운영 비교는 이 방법뿐이다.
 
@@ -322,7 +322,7 @@ PFN-OPE 초록만 직접 확인했고 나머지는 검색 요약 기준이다. �
 - [x] **실행 비교 CLI**: `rubricless diff run-A run-B`. 입력(로그, 보상, 후보, 설정)의 차이를 먼저, 그다음 결과의 차이를 보여준다
 - [ ] 실제 API로 `LLMInContextEstimator` 검증
 - [x] `LogSource` 규격 + 예제 소스 1개 (로컬 JSONL). `SignalAdapter`를 대체한다 (§10)
-- [ ] 교란 보정: `propensity`가 있는 로그에서만 재가중 (결정적 단일 정책이면 불가, §5)
+- [x] 교란 보정: `propensity`가 있는 로그에서만 재가중 (`dr_delta`, [시험](experiments/mixed-policies-banking77.md)). 결정적 단일 정책이면 하지 않는다 (§5)
 - [ ] 라우터 `gold` 단계를 연속 유사도로 확장 (생성 대비, 2단계 전에)
 - [x] 시간 분할 평가: `Evaluator.run(split_at=...)`. 그 시각 이후 로그만 평가하고 이전 로그만 컨텍스트로 쓴다
 - [ ] 생성 태스크: 임베딩 `match_fn`, `edit_distance` 보상, 최종본을 gold로
