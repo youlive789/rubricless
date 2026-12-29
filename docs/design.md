@@ -174,7 +174,7 @@ flowchart TD
 | `score` | `score.py` | 후보를 셋에서 돌려 뚜렷하게 나쁜 것을 표시. 짝지은 정확 검정, 후보 쌍 수로 보정. 만든 셋이면 정확도를 보여주지 않음. `--misses`로 틀린 입력과 헷갈린 라벨을 보여줌 | 구현 |
 | `DisagreementAudit` | `audit.py` | 분류 태스크에서 후보와 운영 출력이 갈린 건에만 정답을 받아, 언제 멈춰도 유효한 SAFE(ε) / REGRESSION 판정을 낸다(DISCERN). 추정기를 쓰지 않는다. 로그의 정정은 공짜 정답으로 쓰고 `accepted`는 기본적으로 쓰지 않는다 ([시험](experiments/disagreement-audit-replay.md)) | 구현 |
 | `Comparison` | `compare.py` | 사람이 두 후보를 가린 채 비교. 엔진과 별개 | 구현 |
-| `SignalAdapter` | — | 서비스 로그 → `LogRecord` | 미구현 |
+| `LogSource` | `sources.py` | 로그를 있는 자리에서 읽는 규격. 로컬 JSONL 구현(`JSONLSource`, `adapt`로 서비스 형식 변환). S3 등은 외부 플러그인 (`package.module:name`) | 구현 |
 | `ConfoundingCorrector` | — | 선택 이유로 재가중 | 미구현 |
 | `Gate` | — | 통과/보류/추가 라벨 | 미구현 |
 
@@ -311,10 +311,10 @@ PFN-OPE 초록만 직접 확인했고 나머지는 검색 요약 기준이다. �
 - [ ] **게이트 규칙**: 설정 파일(YAML vs Python 콜백 결정 필요)
 - [ ] **실행 비교 CLI**: `rubricless diff run-A run-B`
 - [ ] 실제 API로 `LLMInContextEstimator` 검증
-- [ ] `LogSource` 규격 + 예제 소스 1개 (로컬 JSONL). `SignalAdapter`를 대체한다 (§10)
+- [x] `LogSource` 규격 + 예제 소스 1개 (로컬 JSONL). `SignalAdapter`를 대체한다 (§10)
 - [ ] 교란 보정: `propensity`가 있는 로그에서만 재가중 (결정적 단일 정책이면 불가, §5)
 - [ ] 라우터 `gold` 단계를 연속 유사도로 확장 (생성 대비, 2단계 전에)
-- [ ] 시간 분할 평가: 추정 컨텍스트에서 미래 로그 제외 (드리프트 검증용)
+- [x] 시간 분할 평가: `Evaluator.run(split_at=...)`. 그 시각 이후 로그만 평가하고 이전 로그만 컨텍스트로 쓴다
 - [ ] 생성 태스크: 임베딩 `match_fn`, `edit_distance` 보상, 최종본을 gold로
 - [x] **컨셉 검증 실험**: 선택에서 기준을 배워 채점하는 방법이 단순한 방법보다 낫다는 증거를 얻지 못했다 ([결과](experiments/helpsteer2-concept.md)). 아래 피드백 유도 judge와 플랫폼(§10)은 보류
 - [ ] **원칙 기반 평가** (보류: 시험에서 LLM 판정이 사람과 맞지 않음): 사람이 쓴 짧은 원칙 + 원칙별 신뢰도 측정 ([설계 초안](principles.md), [시험 계획](experiments/principles-pilot.md)). 정답이 없는 태스크와 로그가 없는 초기 단계용

@@ -1,6 +1,7 @@
 """Small shared helpers: stable hashing, tokenization, rank correlation."""
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import re
@@ -14,13 +15,15 @@ def stable_hash(obj: Any, length: int = 12) -> str:
     return hashlib.sha256(raw).hexdigest()[:length]
 
 
-def tokens(text: str) -> set[str]:
-    return set(re.findall(r"\w+", text.lower()))
+@functools.lru_cache(maxsize=200_000)  # estimators compare every record with every log
+def tokens(text: str) -> frozenset[str]:
+    return frozenset(re.findall(r"\w+", text.lower()))
 
 
-def jaccard(a: set, b: set) -> float:
-    union = a | b
-    return len(a & b) / len(union) if union else 0.0
+def jaccard(a: frozenset, b: frozenset) -> float:
+    both = len(a & b)
+    union = len(a) + len(b) - both
+    return both / union if union else 0.0
 
 
 def kendall_tau(xs: Sequence[float], ys: Sequence[float]) -> float:

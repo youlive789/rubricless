@@ -3,10 +3,13 @@
 run_id hashes the inputs only (log window, reward def, estimator, constraints,
 candidates, sampling, code version). Same inputs with different results is a
 reproducibility failure, and save() refuses it instead of overwriting.
+The log source is recorded but not hashed: the same logs read from another place are
+the same run. If one source gives different logs later, save() warns.
 """
 from __future__ import annotations
 
 import json
+import warnings
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -16,7 +19,10 @@ _OUTPUTS = ("run_id", "created_at", "results", "calibration", "to_label_count")
 
 
 def make_run_id(manifest: dict) -> str:
-    return "run-" + stable_hash({k: v for k, v in manifest.items() if k not in _OUTPUTS})
+    inputs = {k: v for k, v in manifest.items() if k not in _OUTPUTS}
+    if isinstance(inputs.get("log_window"), dict):
+        inputs["log_window"] = {k: v for k, v in inputs["log_window"].items() if k != "source"}
+    return "run-" + stable_hash(inputs)
 
 
 class RunRegistry:
@@ -32,6 +38,14 @@ class RunRegistry:
                    for k in ("results", "calibration")):
                 raise ValueError(f"{manifest['run_id']}: same inputs, different results "
                                  "(non-deterministic estimator or candidate?)")
+        window = manifest.get("log_window") or {}
+        if window.get("source"):
+            # ponytail: reads every manifest; keep an index if a folder ever holds thousands
+            for run_id in self.list():
+                old = self.load(run_id).get("log_window") or {}
+                if old.get("source") == window["source"] and old["hash"] != window["hash"]:
+                    warnings.warn(f"{run_id} read different logs from the same source: late feedback or edited "
+                                  "data; that run can no longer be reproduced", stacklevel=2)
         path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         if to_label is not None:
             queue = self.root / f"{manifest['run_id']}.to_label.jsonl"

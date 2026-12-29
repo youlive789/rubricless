@@ -7,7 +7,8 @@ import random
 import statistics
 import time
 from dataclasses import dataclass, field
-from typing import Optional, Sequence
+from datetime import datetime
+from typing import Optional, Sequence, Union
 
 from . import __version__
 from .calibration import GoldSet, LabeledDelta, gold_accuracy, ppi_delta, rank_agreement
@@ -18,6 +19,7 @@ from .registry import RunRegistry, make_run_id
 from .reward import RewardDef
 from .router import KINDS, Judgment, JudgmentRouter, MatchFn, exact_match
 from .schema import SCHEMA_VERSION, LogRecord
+from .sources import LogSource
 from .utils import stable_hash
 
 
@@ -67,23 +69,34 @@ class Evaluator:
                 json.dump(self._cache, f, ensure_ascii=False)
 
     # -- main entry ----------------------------------------------------------
-    def run(self, candidates: Sequence[Candidate], logs: Sequence[LogRecord],
+    def run(self, candidates: Sequence[Candidate], logs: Union[Sequence[LogRecord], LogSource],
             reward_def: RewardDef, n_sample: int = 200, seed: int = 0,
             gold_set: Optional[GoldSet] = None,
-            gold_labels: Optional[dict[str, str]] = None) -> dict:
+            gold_labels: Optional[dict[str, str]] = None,
+            split_at: Optional[datetime] = None) -> dict:
         """gold_labels: {record id: correct output} for a RANDOM draw of settled logs.
 
         Do not pass labels from the label queue: it only holds disagreements, and PPI
         would be biased. Labeled records outside the sample are judged as well.
+
+        split_at: judge only records from this time on, with only earlier records as context.
+        Without it the estimator also sees logs from after the record, which hides drift.
+        Labels from before the split are left out.
         """
         if not candidates:
             raise ValueError("no candidates")
+        source = logs.describe() if isinstance(logs, LogSource) else None
+        logs = list(logs.read() if isinstance(logs, LogSource) else logs)
         eligible = [r for r in logs if r.signal_status != "pending"]
         if len(eligible) < 2:
             raise ValueError("need at least two logs with settled feedback")
+        judged = eligible if split_at is None else [r for r in eligible if r.timestamp >= split_at]
+        if not judged or (split_at is not None and len(judged) == len(eligible)):
+            raise ValueError("split_at needs settled logs on both sides")
+        past = None if split_at is None else [i for i, r in enumerate(eligible) if r.timestamp < split_at]
 
         rng = random.Random(seed)
-        sample = rng.sample(eligible, min(n_sample, len(eligible)))
+        sample = rng.sample(judged, min(n_sample, len(judged)))
         rewards = [reward_def.score(r.signals) for r in eligible]
         index = {r.id: i for i, r in enumerate(eligible)}
         logged = [rewards[index[r.id]] for r in sample]
@@ -92,6 +105,8 @@ class Evaluator:
         if unknown:
             raise ValueError(f"gold_labels has {len(unknown)} ids that are not settled logs, "
                              f"e.g. {unknown[0]!r}")
+        if split_at is not None:
+            gold_labels = {i: y for i, y in gold_labels.items() if eligible[index[i]].timestamp >= split_at}
         in_sample = {r.id for r in sample}
         extra = [eligible[index[i]] for i in sorted(gold_labels) if i not in in_sample]
         router = JudgmentRouter(reward_def, self.estimator, self.constraints, self.match_fn)
@@ -101,9 +116,8 @@ class Evaluator:
             judgments = []
             for rec in [*sample, *extra]:
                 i = index[rec.id]
-                # ponytail: context includes later logs; add a time split when drift matters
-                ctx = eligible[:i] + eligible[i + 1:]
-                ctx_rw = rewards[:i] + rewards[i + 1:]
+                ctx = eligible[:i] + eligible[i + 1:] if past is None else [eligible[j] for j in past]
+                ctx_rw = rewards[:i] + rewards[i + 1:] if past is None else [rewards[j] for j in past]
                 judgments.append(router.judge(rec, self.predict(cand, rec.input), ctx, ctx_rw))
             res = self._summarize(cand, judgments[:len(sample)], logged, rng)
             if gold_labels:
@@ -128,7 +142,8 @@ class Evaluator:
             "rubricless_version": __version__,
             "schema_version": SCHEMA_VERSION,
             "log_window": {"n_total": len(logs), "n_eligible": len(eligible),
-                           "hash": stable_hash([r.model_dump(mode="json") for r in logs])},
+                           "hash": stable_hash([r.model_dump(mode="json") for r in logs]),
+                           "source": source, "split_at": split_at.isoformat() if split_at else None},
             "reward_def": reward_def.to_dict(),
             "estimator": self.estimator.name,
             "constraints": [c.__name__ for c in (router.constraints or [])],

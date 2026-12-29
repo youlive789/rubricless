@@ -26,6 +26,7 @@ rubricless compare a.jsonl b.jsonl   # blind comparison page (id, input, output)
 - `reward.py` — `RewardDef`: signal weights → scalar reward; `version` is a hash.
 - `router.py` — `JudgmentRouter`: constraint → exact (`match_fn`) → gold (`corrected_output`) → estimated. Order is a design principle; do not reorder.
 - `estimators/` — plugins implementing the `Estimator` Protocol (`base.py`). New estimators go here; the engine must not need changes.
+- `sources.py` — `LogSource` (how to read logs where they are), `JSONLSource`, `open_source`. The source is recorded in the manifest but not hashed into `run_id`. Error messages must not repeat log texts.
 - `evaluator.py` — sampling, prediction cache, bootstrap CI, label queue, manifest.
 - `calibration.py` — Kendall tau rank agreement; `ppi_delta`, the bias-corrected delta the gate must use.
 - `registry.py` — manifests; `run_id` hashes inputs only (not results). Saving different results under an existing `run_id` raises.
