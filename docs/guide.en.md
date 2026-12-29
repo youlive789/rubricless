@@ -168,7 +168,18 @@ rubricless score router.yaml logs.jsonl ollama:qwen3:8b --gold runs/gold-ID.json
 - Do not change `logs.jsonl` while labeling: if the inputs or the list of labels change, labeling starts over. A finished gold file stays usable.
 - Do not let an LLM write the gold labels. In our test the model that wrote them gained 9 points.
 
-**Free text**: put real messages in a file with `id` and `input` and repeat step 4. Serving two candidates side by side and comparing accept, edit and discard rates is not built yet.
+**Free text**: put real messages in a file with `id` and `input` and repeat step 4.
+
+The surest way is to serve both versions.
+
+```bash
+rubricless ab reply.yaml logs.jsonl prod-v3 prod-v4 --share 0.2     # prod-v4 got 20% of the requests
+```
+
+- Split **at the same time and at random**. Serving v3 this week and v4 the next gets no verdict.
+- Log the version in `policy_version`, and `accepted`, `edit_distance` (or `override` with `corrected_output`) and `discarded` in `signals`.
+- If a person always sees the same version, log `actor_id` too; each person then counts once.
+- Look whenever you like. A score gap of 0.1 needs about 1,000 records in both versions together.
 
 ## When the rubric changes
 
