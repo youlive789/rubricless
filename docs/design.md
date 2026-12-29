@@ -291,7 +291,8 @@ PFN-OPE 초록만 직접 확인했고 나머지는 검색 요약 기준이다. �
 - [ ] PPI용 라벨의 이중 라벨링과 일치율 기록
 - [x] **불일치 감사** (`audit.py`): banking77 재생 시험에서 P1·P2 통과, P3 실패(나쁜 후보에서 정정의 공짜 정답 효과가 작음) ([결과](experiments/disagreement-audit-replay.md))
 - [ ] 불일치 감사를 게이트와 CLI에 연결, 매니페스트에 판정과 설정 기록. 여러 후보면 δ 분할
-- [ ] LLM 후보와 실제 신호로 불일치 감사 다시 시험
+- [x] LLM 후보로 불일치 감사 다시 시험: Qwen3 30쌍에서 거짓 판정 0. 답이 대부분 같은 후보에서 정답을 크게 아끼고, 차이가 큰 후보에서는 지금 엔진과 비슷함 ([결과](experiments/disagreement-audit-replay.md) 8절)
+- [ ] 실제 신호로 불일치 감사 시험
 - [ ] `accepted`를 정답으로 쓸 조건: 무작위 골든셋으로 검토 없는 수락 비율을 재고 보정
 - [ ] **게이트 규칙**: 설정 파일(YAML vs Python 콜백 결정 필요)
 - [ ] **실행 비교 CLI**: `rubricless diff run-A run-B`
