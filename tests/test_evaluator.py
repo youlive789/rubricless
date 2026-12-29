@@ -143,3 +143,33 @@ def test_diff_shows_inputs_and_results(tmp_path, make_record, capsys):
     assert "inputs: the same" in capsys.readouterr().out
     with pytest.raises(SystemExit):
         main(["diff", a["run_id"], "run-none", "--runs-dir", str(tmp_path)])
+
+
+def test_mixed_policies_with_propensity_need_no_gold_labels():
+    """Two policies served at random: the estimator's bias cancels for them, and an output that was never served shows as low overlap."""
+    sc = Scenario()
+    weak, strong, other = sc.model("weak", 0.5), sc.model("strong", 0.9), lambda x: "never"
+    rng, logs = random.Random(3), []
+    for r in sc.logs[:900]:
+        a, b, pick = weak(r.input), strong(r.input), rng.random() < 0.6
+        out = a if pick else b
+        sig = {"accepted": True} if out == sc.truth[r.input] else {"override": True, "corrected_output": sc.truth[r.input]}
+        logs.append(r.model_copy(update={"output": out, "signals": sig, "signal_status": "final",
+                                         "propensity": 1.0 if a == b else 0.6 if pick else 0.4}))
+
+    class Rosy(KNNEstimator):  # off by a lot, and it must not matter
+        def predict(self, x, y, ctx, rewards):
+            return 1.0
+
+    cands = [Candidate("weak", predict_fn=weak), Candidate("strong", predict_fn=strong), Candidate("other", predict_fn=other)]
+    run = lambda ls: Evaluator(DEMO_LABELS, Rosy()).run(cands, ls, RD, n_sample=900)["results"]
+    r = run(logs)
+    right = lambda f: 2 * sum(f(x.input) == sc.truth[x.input] for x in logs) / len(logs) - 1
+    mix = 0.6 * right(weak) + 0.4 * right(strong)
+    for name, f in (("weak", weak), ("strong", strong)):
+        assert r[name]["dr"]["ci95"][0] <= right(f) - mix <= r[name]["dr"]["ci95"][1]
+        assert 0.9 < r[name]["dr"]["overlap"] < 1.1
+    assert (r["weak"]["decision"], r["strong"]["decision"]) == ("fail", "pass")
+    assert r["other"]["dr"]["overlap"] == 0 and r["other"]["decision"] is None
+    one_policy = run([x.model_copy(update={"propensity": 1.0}) for x in logs])
+    assert one_policy["strong"]["dr"] is None and one_policy["strong"]["decision"] is None

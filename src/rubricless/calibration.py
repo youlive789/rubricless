@@ -100,9 +100,37 @@ def ppi_delta(unlabeled: Sequence[float], labeled: Sequence[LabeledDelta],
             "lambda": round(lam, 3)}
 
 
-def decide(ppi: Optional[dict]) -> Optional[str]:
-    """Release decision from the corrected delta only. No gold labels, no decision."""
-    if ppi is None:
+MIN_OVERLAP = 0.9
+
+
+class ServedDelta(NamedTuple):
+    """One judged record of a log where several policies were mixed with known probabilities."""
+    guess: float     # estimator's reward for the candidate's output
+    logged: float    # observed reward of the logged output
+    weight: float    # 1 / propensity when the candidate gives the logged output, else 0
+    fixed: bool = False  # reward set by a hard constraint: nothing to correct
+
+
+def dr_delta(rows: Sequence[ServedDelta], n_bootstrap: int, rng: random.Random) -> dict:
+    """Doubly robust delta vs the logged mix: the estimator's bias cancels, without any gold label.
+
+    Holds only if the propensities are right and every output of the candidate had a chance to be
+    logged. The mean weight shows the second: it is 1 on average with full support, and roughly the
+    supported share of the candidate's outputs otherwise.
+    """
+    diffs = [r.guess + r.weight * (r.logged - r.guess) - r.logged for r in rows]
+    boots = sorted(fmean(rng.choices(diffs, k=len(diffs))) for _ in range(n_bootstrap))
+    weights = [r.weight for r in rows if not r.fixed] or [0.0]
+    squares = sum(w * w for w in weights)
+    return {"delta": round(fmean(diffs), 4),
+            "ci95": [round(boots[int(0.025 * n_bootstrap)], 4), round(boots[int(0.975 * n_bootstrap) - 1], 4)],
+            "overlap": round(fmean(weights), 3),
+            "effective_n": round(sum(weights) ** 2 / squares, 1) if squares else 0.0}
+
+
+def decide(ppi: Optional[dict], dr: Optional[dict] = None) -> Optional[str]:
+    """Release decision from a corrected delta only: PPI, or DR when the logs could show the candidate's outputs."""
+    if ppi is None and (dr is None or dr["overlap"] < MIN_OVERLAP):
         return None
-    lo, hi = ppi["ci95"]
+    lo, hi = (ppi or dr)["ci95"]
     return "pass" if lo > 0 else "fail" if hi < 0 else "undecided"
