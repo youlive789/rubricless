@@ -28,11 +28,11 @@
 <path d="M610 432H658" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
 <rect x="660" y="400" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="790.0" y="429.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">보정</text><text x="790.0" y="449.0" text-anchor="middle" font-size="12.5" fill="#6B7280">순위 일치 · PPI</text>
 <path d="M790 464V494" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
-<rect x="660" y="496" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5" stroke-dasharray="6 5"/><text x="790.0" y="525.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">배포 게이트</text><text x="790.0" y="545.0" text-anchor="middle" font-size="12.5" fill="#6B7280">통과 · 보류 · 추가 라벨</text>
+<rect x="660" y="496" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="790.0" y="525.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">배포 판정</text><text x="790.0" y="545.0" text-anchor="middle" font-size="12.5" fill="#6B7280">통과 · 실패 · 아직 모름</text>
 <path d="M660 528H612" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
 <rect x="350" y="496" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="480.0" y="525.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">실행 레지스트리</text><text x="480.0" y="545.0" text-anchor="middle" font-size="12.5" fill="#6B7280">run_id = 버전 해시</text>
 <path d="M350 528H302" fill="none" stroke="#9CA3AF" stroke-width="1.5" marker-end="url(#a)"/>
-<rect x="40" y="496" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5" stroke-dasharray="6 5"/><text x="170.0" y="525.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">대시보드</text><text x="170.0" y="545.0" text-anchor="middle" font-size="12.5" fill="#6B7280">추세 · 드리프트 경보</text>
+<rect x="40" y="496" width="260" height="64" rx="10" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.5"/><text x="170.0" y="525.0" text-anchor="middle" font-size="15" font-weight="600" fill="#111827">보고</text><text x="170.0" y="545.0" text-anchor="middle" font-size="12.5" fill="#6B7280">diff · runs · drift</text>
 <rect x="40" y="580" width="28" height="14" rx="3" fill="none" stroke="#6B7280" stroke-width="1.5" stroke-dasharray="4 3"/>
 <text x="76" y="592" font-size="12.5" fill="#6B7280">미구현</text>
 </svg>

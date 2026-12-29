@@ -210,16 +210,16 @@ class Estimator(Protocol):
 | `KNNEstimator` | 사용 가능 | 오프라인 기준선. 가까운 입력 중 같은 출력을 낸 로그의 보상. 단독으로는 편향이 있어 PPI와 함께 사용 |
 | `LLMInContextEstimator` | 사용 가능, 실제 API 검증 전 | 로그 예시를 컨텍스트로 넣고 새 보상 예측 |
 | 피드백 유도 judge | 보류 | 사람의 선택에서 기준을 추출. [실험](docs/experiments/helpsteer2-concept.md)에서 단순한 방법보다 낫다는 증거가 없었음 |
-| PFN-OPE | 예정 | 사전학습된 amortized OPE 추정기 |
+| PFN-OPE | 막힘 | 사전학습된 amortized OPE 추정기. 공개된 코드나 체크포인트를 찾지 못했다 (2026년 12월) |
 
 ## 로드맵
 
 | 단계 | 범위 | 다음 단계 게이트 |
 | --- | --- | --- |
 | **0. 기반** ✅ | 패키지 구조, 로그 스키마 v1, 테스트 | 데모 회귀 테스트 통과 |
-| **1. 분류 MVP** (진행 중) | PPI 보정 ✅, 초기 단계 명령(`generate`, `score`, `label`, `compare`) ✅, 교체 판정(`audit`)과 게이트 ✅, `rubricless diff` ✅, 실제 API 검증 | 실제 태스크 1개에서 후보 5개 이상으로 순위 일치 τ ≥ 0.6, A/A 테스트 통과 |
+| **1. 분류 MVP** (진행 중) | PPI 보정 ✅, 초기 단계 명령(`generate`, `score`, `label`, `compare`) ✅, 교체 판정(`audit`)과 게이트 ✅, `rubricless diff` ✅, 드리프트 경보(`drift`) ✅, 실제 로그 검증 | 실제 태스크 1개에서 후보 5개 이상으로 순위 일치 τ ≥ 0.6, A/A 테스트 통과 |
 | **2. 두 번째 태스크** | 로그 소스 플러그인 ✅, 글쓰기의 운영 비교(`ab`) ✅ | **엔진 수정 없이** 새 태스크 연결 |
-| **3. 공개와 확장** | PyPI v0.1, 공개 벤치마크, 에이전트, PFN-OPE | — |
+| **3. 공개와 확장** | PyPI v0.1, 에이전트 결정 지점 ✅, PFN-OPE | — |
 
 미해결 설계 과제는 [docs/design.md 8장](docs/design.md#8-미해결-설계-과제)에서 관리합니다.
 

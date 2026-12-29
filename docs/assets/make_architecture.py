@@ -26,9 +26,9 @@ TEXT = {
         "queue": ("Labeling by people", "random draw · disagreements"),
         "gold": ("Gold labels", "PPI uses the random draw only"),
         "calib": ("Calibration", "rank agreement · PPI"),
-        "dash": ("Dashboard", "trends · drift alerts"),
+        "dash": ("Reports", "diff · runs · drift"),
         "reg": ("Run registry", "run_id = hash of versions"),
-        "gate": ("Release gate", "pass · hold · more labels"),
+        "gate": ("Release decision", "pass · fail · undecided"),
         "legend": "not built",
     },
     "ko": {
@@ -44,9 +44,9 @@ TEXT = {
         "queue": ("사람의 라벨링", "무작위 표본 · 갈린 건"),
         "gold": ("정답 라벨", "PPI에는 무작위 표본만"),
         "calib": ("보정", "순위 일치 · PPI"),
-        "dash": ("대시보드", "추세 · 드리프트 경보"),
+        "dash": ("보고", "diff · runs · drift"),
         "reg": ("실행 레지스트리", "run_id = 버전 해시"),
-        "gate": ("배포 게이트", "통과 · 보류 · 추가 라벨"),
+        "gate": ("배포 판정", "통과 · 실패 · 아직 모름"),
         "legend": "미구현",
     },
 }
@@ -108,11 +108,11 @@ def render(lang: str) -> str:
         box(660, 400, 260, 64, *t["calib"]),
         # outputs
         arrow("M790 464V494"),
-        box(660, 496, 260, 64, *t["gate"], planned=True),
+        box(660, 496, 260, 64, *t["gate"]),
         arrow("M660 528H612"),
         box(350, 496, 260, 64, *t["reg"]),
         arrow("M350 528H302"),
-        box(40, 496, 260, 64, *t["dash"], planned=True),
+        box(40, 496, 260, 64, *t["dash"]),
         # legend
         f'<rect x="40" y="580" width="28" height="14" rx="3" fill="none" stroke="{QUIET}" '
         f'stroke-width="1.5" stroke-dasharray="4 3"/>',
