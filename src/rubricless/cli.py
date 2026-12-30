@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -89,6 +90,9 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):  # piped on Korean Windows it is cp949, which has no emoji: print "?" instead of stopping
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
+            # Git Bash reads UTF-8. PowerShell and cmd read the code page, so there Python's own choice is right.
+            if os.environ.get("MSYSTEM") and not {"PYTHONIOENCODING", "PYTHONUTF8"} & set(os.environ):
+                stream.reconfigure(encoding="utf-8")
     if args.cmd == "demo":
         from .demo import run_demo
 

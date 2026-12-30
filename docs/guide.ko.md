@@ -200,7 +200,7 @@ rubricless ab reply.yaml logs.jsonl prod-v3 prod-v4 --share 0.2     # prod-v4에
 ```
 
 - **동시에, 무작위로** 나눕니다. 이번 주는 v3, 다음 주는 v4처럼 차례로 내보내면 판정하지 않습니다.
-- 로그의 `policy_version`에 버전을, `signals`에 `accepted`, `edit_distance`(또는 `override`와 `corrected_output`), `discarded`를 남깁니다.
+- 로그의 `policy_version`에 버전을, `signals`에 `accepted`, `edit_distance`(0~1, 고친 비율. 또는 `override`와 `corrected_output`), `discarded`를 남깁니다.
 - 한 사람에게 늘 같은 버전을 보여줬다면 `actor_id`도 남깁니다. 사람마다 한 번만 셉니다.
 - 아무 때나 확인해도 됩니다. 점수 차이 0.1이면 두 버전을 합쳐 약 1,000건이 필요합니다.
 

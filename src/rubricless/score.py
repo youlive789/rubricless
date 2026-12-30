@@ -167,6 +167,7 @@ def score(spec: AgentSpec, inputs: str | Path, candidates: Sequence[Candidate], 
         pairs = len(hits) * (len(hits) - 1) // 2  # the best is picked after looking, so every pair counts
         result["best"] = best
         result["scores"] = {n: {"right": sum(h), "unreadable": sum(x == INVALID for x in outputs[n].values()),
+                                "unlike_best": sum(outputs[n][i] != outputs[best][i] for i in used),
                                 "worse_than_best": n != best and paired_p(h, hits[best]) * pairs < 0.05} for n, h in hits.items()}
         kinds = {k: [j for j, i in enumerate(used) if data[i].get("kind") == k] for k in ("ordinary", "hard")}
         if all(kinds.values()):
@@ -213,6 +214,7 @@ def format_result(r: dict) -> str:
             lines.append(f"  {name:<{width}}  {s['right']:>4} right" + ("" if r["generated"] else f" = {s['right'] / r['n']:.0%} [{lo:.0%}, {hi:.0%}]")
                          + (f", {s['unreadable']} unreadable" if s["unreadable"] else "")
                          + "".join(f", {k} {a}/{b}" for k, (a, b) in r.get("by_kind", {}).get(name, {}).items())
+                         + (f", {s['unlike_best']} answers unlike the best" if name != r["best"] else "")
                          + ("  worse than the best" if s["worse_than_best"] else ""))
             mixed = Counter((m["expected"], m["answers"][name]) for m in r["misses"] if name in m["answers"])
             if mixed and not s["worse_than_best"]:
