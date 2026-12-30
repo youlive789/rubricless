@@ -176,7 +176,7 @@ flowchart TD
 | `score` | `score.py` | 후보를 셋에서 돌려 뚜렷하게 나쁜 것을 표시. 짝지은 정확 검정, 후보 쌍 수로 보정. 만든 셋이면 정확도를 보여주지 않음. `--misses`로 틀린 입력과 헷갈린 라벨을 보여줌 | 구현 |
 | `DisagreementAudit` | `audit.py` | 분류 태스크에서 후보와 운영 출력이 갈린 건에만 정답을 받아, 언제 멈춰도 유효한 SAFE(ε) / REGRESSION 판정을 낸다(DISCERN). 추정기를 쓰지 않는다. 로그의 정정은 공짜 정답으로 쓰고 `accepted`는 기본적으로 쓰지 않는다 ([시험](experiments/disagreement-audit-replay.md)) | 구현 |
 | `compare_served` | `ab.py` | 나눠 내보낸 두 버전의 채택·수정·폐기 비교. 매 건 확인해도 유효한 구간 | 구현 |
-| `drift` | `drift.py` | 날짜 앞뒤로 피드백 점수와 라벨 비율이 달라졌는지 본다. 매일 돌려도 거짓 경보가 쌓이지 않는다 | 구현 |
+| `drift` | `drift.py` | 날짜 앞뒤로 피드백 점수, 고치거나 버린 비율, 라벨 비율이 달라졌는지 본다. 매일 돌려도 거짓 경보가 쌓이지 않는다 | 구현 |
 | `Comparison` | `compare.py` | 사람이 두 후보를 가린 채 비교. 엔진과 별개 | 구현 |
 | `LogSource` | `sources.py` | 로그를 있는 자리에서 읽는 규격. 로컬 JSONL 구현(`JSONLSource`, `adapt`로 서비스 형식 변환). S3 등은 외부 플러그인 (`package.module:name`) | 구현 |
 | `dr_delta` | `calibration.py` | 여러 정책이 알려진 확률로 섞인 로그에서 편향 보정. 정답 라벨이 필요 없다 | 구현 |
@@ -347,9 +347,10 @@ PFN-OPE 초록만 직접 확인했고 나머지는 검색 요약 기준이다. �
 - [x] 글쓰기 태스크의 운영 비교: 두 후보를 나눠 내보냈을 때 채택·수정·폐기의 차이와 구간 (`rubricless ab`, [모의 시험](experiments/ab-simulation.md))
 - [ ] 피드백 유도 루브릭 judge (보류)
 - [x] 에이전트 결정 지점 어댑터: `logs.jsonl#결정이름` (`DecisionSource`). `trace`는 레코드 안에 중첩으로 둔다. 별도 테이블은 로그 계약이 둘로 늘어난다
-- [x] 라벨이 적은 한국어 데이터와 라벨이 여럿인 데이터에서 다시 시험: `audit`, PPI, `generate`는 통과. LLM 추정기는 PPI에 이득이 없고, `drift`는 새 로그 300건으로는 부족하다 ([시험](experiments/few-labels.md))
+- [x] 라벨이 적은 한국어 데이터와 라벨이 여럿인 데이터에서 다시 시험: `audit`, PPI, `generate`는 통과. LLM 추정기는 PPI에 이득이 없고, `drift`는 새 로그 300건으로는 부족했다(고친 비율을 따로 보게 한 뒤 정확도 20%p 변화는 찾는다) ([시험](experiments/few-labels.md))
 - [x] 가상 에이전트를 공개 문서만 보고 처음부터 개발: 나쁜 후보는 모두 걸렀지만, 만든 셋으로 프롬프트를 다듬은 것은 따로 쓴 문의에서 이득이 없었다. 막힌 곳은 고쳤다 ([시험](experiments/helpdesk-trial.md))
-- [x] 드리프트 경보: `rubricless drift`. 날짜 앞뒤의 피드백 점수와 라벨 비율을 비교한다 ([모의 시험](experiments/drift-simulation.md)). 평가기 메타 평가는 따로 만들지 않는다. 추정치가 정답과 어긋나는지는 `Evaluator`의 `trusted`와 `delta_off`가 이미 본다
+- [x] 같은 에이전트의 운영 단계: `audit`, `ab`는 통과. `drift`는 피드백이 적을 때 수정이 네 배로 늘어도 놓쳐서 고쳤다. `audit`의 PASS가 라벨 하나의 악화를 가릴 수 있어 라벨별 단서를 더했다 ([시험](experiments/helpdesk-operations.md))
+- [x] 드리프트 경보: `rubricless drift`. 날짜 앞뒤의 피드백 점수, 고치거나 버린 비율, 라벨 비율을 비교한다 ([모의 시험](experiments/drift-simulation.md)). 평가기 메타 평가는 따로 만들지 않는다. 추정치가 정답과 어긋나는지는 `Evaluator`의 `trusted`와 `delta_off`가 이미 본다
 - [x] 비용 관리: `audit`은 후보를 100건씩 돌리다가 결론이 나면 멈춘다(샘플 크기를 미리 정할 필요가 없다). `Evaluator`는 후보 호출을 4개씩 동시에 하고 중간에 끊겨도 받은 답을 남긴다. 2단 추정기는 시험에서 호출이 절반 이하로 줄지 않아 만들지 않는다. 제공사의 배치 API는 붙이지 않았다 (API 키가 없어 확인할 수 없다)
 - [x] 라벨링 큐용 화면: 만들지 않는다. 갈린 건에 정답을 다는 일은 `rubricless audit`이 대신한다
 - [ ] PFN-OPE 플러그인 (막힘): 2026-12-29에 찾아본 결과 공개된 코드나 체크포인트가 없다. 공개되면 `estimators/`에 붙인다

@@ -58,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     p_aud.add_argument("agent", help="YAML or JSON file with agent, description, output and, if you like, gate")
     p_aud.add_argument("logs", help="JSONL file in the rubricless schema, or package.module:name of a log source")
     p_aud.add_argument("candidates", nargs="+", metavar="PROVIDER:MODEL[@PROMPT_FILE]", help="as in `score`; name all of them at once")
-    p_aud.add_argument("--n", type=int, default=500, help="logs to run the candidates on; a larger number continues the same draw")
+    p_aud.add_argument("--n", type=int, default=500, help="most logs to run the candidates on (default 500); a larger number continues the same draw")
     p_aud.add_argument("--gold", help="gold-*.json file written by `rubricless label`; those records are not asked again")
     p_aud.add_argument("--runs-dir", default="runs", help="where labels, answers and the result are saved (no texts)")
     p_aud.add_argument("--report", action="store_true", help="ask for no labels, only print the result so far (runs candidates that have no answers yet)")

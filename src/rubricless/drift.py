@@ -1,6 +1,8 @@
 """`rubricless drift`: is production still what it was? Compares the logs since a date with those before it.
 
-Watched: the feedback score (as in `ab`: 1 kept, 0 dropped or no feedback) and, for labels, how often each is given.
+Watched: the feedback score (as in `ab`: 1 kept, 0 dropped or no feedback), how often people corrected or dropped the
+output, and, for labels, how often each is given. The second is not hidden in the first: where most people say nothing,
+a jump of corrections from 3% to 13% hardly moves the score.
 A change is reported when the logs since the date are 1 / ALPHA times (more with several watched values) likelier under
 "the mean moved" than under "it did not". Such a ratio may be checked every day without raising the chance of a
 false alarm. An alarm says that something changed, not why: a new prompt, other inputs, or other habits of the people
@@ -24,6 +26,7 @@ from .sources import LogSource, open_source
 from .utils import stable_hash
 
 ALPHA = 0.01  # chance of any false alarm for one --since date, all watched values together
+FEEDBACK = ("feedback score", "corrected or dropped")
 DAYS = 7      # default: the last week of the logs
 
 
@@ -42,7 +45,9 @@ def moved(before: list[float], after: list[float], alpha: float) -> bool:
 
 def watch(spec: AgentSpec, before: list[LogRecord], after: list[LogRecord]) -> dict[str, dict]:
     sides = before, after
-    watched = {"feedback score": [[outcome(r, bool(spec.labels))[1] for r in side if r.signal_status != "pending"] for side in sides]}
+    seen = [[outcome(r, bool(spec.labels)) for r in side if r.signal_status != "pending"] for side in sides]
+    watched = {"feedback score": [[score for _, score in side] for side in seen],
+               "corrected or dropped": [[float(what in ("edited", "dropped")) for what, _ in side] for side in seen]}
     if spec.labels:  # what was answered is known before the feedback is
         answers = [[spec.split(spec.read(r.output)) for r in side] for side in sides]
         for x in [*spec.labels, INVALID]:
@@ -51,8 +56,8 @@ def watch(spec: AgentSpec, before: list[LogRecord], after: list[LogRecord]) -> d
     out = {}
     for name, (old, new) in watched.items():
         a, b = fmean(old), fmean(new)
-        # half for the score, or with many labels a real drop in it would take far more logs to show
-        share = 1 if len(watched) == 1 else 1 / 2 if name == "feedback score" else 1 / 2 / (len(watched) - 1)
+        # half for the two feedback values, or with many labels a real change in them would take far more logs to show
+        share = 1 / (4 if spec.labels else 2) if name in FEEDBACK else 1 / 2 / (len(watched) - len(FEEDBACK))
         changed = moved(old, new, ALPHA * share)
         out[name] = {"before": round(a, 4), "after": round(b, 4), "changed": ("up" if b > a else "down") if changed else None}
     return out
@@ -93,12 +98,12 @@ def format_result(m: dict) -> str:
     n = m["n"]
     lines = [f"{m['agent']}: {n['after']} logs since {m['since'][:16]} against {n['before']} before ({m['run_id']})"]
     changed = {k: r for k, r in m["results"].items() if r["changed"]}
-    score = m["results"]["feedback score"]
     lines += [f"  CHANGED: {k} went {r['changed']}, {r['before']:.2f} -> {r['after']:.2f}" for k, r in changed.items()]
     if not changed:
         lines.append(f"  no change shown in {len(m['results'])} watched value{'s' * (len(m['results']) > 1)}")
-    if "feedback score" not in changed:
-        lines.append(f"  feedback score {score['before']:.2f} -> {score['after']:.2f}: too close, or too few logs, to call it a change")
+    for k in FEEDBACK:  # shown even when quiet: a person may know a reason that the numbers alone do not prove
+        if k not in changed:
+            lines.append(f"  {k} {m['results'][k]['before']:.2f} -> {m['results'][k]['after']:.2f}: too close, or too few logs, to call it a change")
     if m["new_versions"]:
         lines.append(f"  new policy_version in this time: {', '.join(m['new_versions'][:5])}")
     if m["pending"]["after"] > m["pending"]["before"] + 0.1:

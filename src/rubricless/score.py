@@ -65,7 +65,8 @@ def answers_file(folder: Path, cand: Candidate, spec: AgentSpec) -> Path:
     return folder / cand.file_name.replace(".jsonl", asked + ".jsonl")
 
 
-def collect(cand: Candidate, rows: dict[str, str], ask: Sequence[str], file: Path, spec: AgentSpec) -> dict[str, str]:
+def collect(cand: Candidate, rows: dict[str, str], ask: Sequence[str], file: Path, spec: AgentSpec,
+            say_kept: bool = True) -> dict[str, str]:
     """{id: raw reply} for the ids in `ask`. Label tasks keep no input texts; `compare` needs them for free text."""
     labels = list(spec.labels)
     kept = read_rows(file, "output", "hash") if file.exists() else {}
@@ -74,7 +75,7 @@ def collect(cand: Candidate, rows: dict[str, str], ask: Sequence[str], file: Pat
         file.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in fresh.values()), encoding="utf-8")
     out = {i: r["output"] for i, r in fresh.items()}
     todo = [i for i in ask if i not in out]
-    if kept := len(ask) - len(todo):
+    if say_kept and (kept := len(ask) - len(todo)):
         print(f"  {cand.name}: {kept} answers kept from earlier", file=sys.stderr, flush=True)
     failed = 0
     pool = ThreadPoolExecutor(WORKERS)
