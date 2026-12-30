@@ -7,7 +7,7 @@ import pytest
 
 from rubricless.agent import AgentSpec, load_agent
 from rubricless.cli import main
-from rubricless.clients import make_client
+from rubricless.clients import OllamaClient, make_client
 from rubricless.generate import generate
 from rubricless.label import UNSURE, Labeling, format_result, make_server
 
@@ -176,3 +176,10 @@ def test_generate_reads_a_bare_list_when_asked_for_one_label():
 
     rows = generate(SPEC, Fake(reply), n=48)
     assert [sum(r["expected"] == x and r["kind"] == "hard" for r in rows) for x in SPEC.labels] == [8, 8, 8]
+
+
+@pytest.mark.parametrize("env, host", [(None, "http://127.0.0.1:11434"), ("0.0.0.0", "http://127.0.0.1:11434"),
+                                       ("gpu:9000", "http://gpu:9000"), ("https://llm.example/", "https://llm.example")])
+def test_ollama_host_is_used(monkeypatch, env, host):
+    monkeypatch.setenv("OLLAMA_HOST", env) if env else monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    assert OllamaClient("m").host == host

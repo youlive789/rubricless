@@ -38,7 +38,8 @@ class Labeling:
             raise ValueError("n must be at least 1")
         rows = {i: r for i, r in input_rows(inputs).items() if r.get("signal_status") != "pending"}
         if not rows:
-            raise ValueError(f"{inputs}: no settled records")
+            raise ValueError(f"{inputs}: no settled records. Records still `pending` are left out; "
+                             "set signal_status to `none` once you stop waiting for feedback")
         self.spec, self.rows = spec, rows
         # n is not part of the id: a larger n continues the same draw
         self.id = stable_hash([sorted(spec.labels) + ["multiple"] * spec.multiple, [[i, rows[i]["input"]] for i in sorted(rows)]])
