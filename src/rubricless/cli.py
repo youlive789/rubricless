@@ -47,7 +47,8 @@ def main(argv: list[str] | None = None) -> int:
     p_score.add_argument("agent", help="YAML or JSON file with agent, description, output")
     p_score.add_argument("inputs", help="JSONL file from `generate`, or real inputs together with --gold")
     p_score.add_argument("candidates", nargs="+", metavar="PROVIDER:MODEL[@PROMPT_FILE]",
-                         help="e.g. ollama:qwen3:8b or anthropic:MODEL@v5.txt; without a file the agent file is the prompt")
+                         help="e.g. ollama:qwen3:8b or anthropic:MODEL@v5.txt; without a file the agent file is the prompt. "
+                              "'run:COMMAND@VERSION' runs your own agent: input on stdin, answer on stdout")
     p_score.add_argument("--gold", help="gold-*.json file written by `rubricless label` for the same inputs")
     p_score.add_argument("--misses", action="store_true", help="also print every input a remaining candidate got wrong")
     p_score.add_argument("--runs-dir", default="runs", help="where answers are kept; free-text ones include the inputs")
@@ -130,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
             counts = {x: sum(x in spec.split(r["expected"]) for r in rows) for x in spec.labels}
             short = [x for x, k in counts.items() if k < max(counts.values())] if not spec.multiple else [x for x, k in counts.items() if not k]
             if short:
-                print(f"fewer than the others for: {', '.join(short)}")
+                print(f"fewer than the others for: {', '.join(f'{x} ({counts[x]} of {max(counts.values())})' for x in short)}. Add some by hand, or generate again")
             print("Use it to drop clearly worse candidates. Its accuracy numbers are not real ones.")
     elif args.cmd == "label":
         from .agent import load_agent

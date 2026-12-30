@@ -11,6 +11,12 @@ from .utils import stable_hash
 INVALID = "__invalid__"
 
 
+def label_instruction(labels: list[str], multiple: bool = False) -> str:
+    """Follows every prompt of a label task. Production has to send it too, or it runs another prompt than the one tested."""
+    return f"Allowed labels: {', '.join(labels)}\n" + (
+        "Reply with every label that applies, separated by commas, and nothing else." if multiple else "Reply with exactly one label.")
+
+
 @dataclass
 class Candidate:
     name: str
@@ -41,9 +47,7 @@ class Candidate:
             return self.predict_fn(text)
         system = self.system_prompt
         if labels:
-            system += f"\n\nAllowed labels: {', '.join(labels)}\n" + (
-                "Reply with every label that applies, separated by commas, and nothing else." if multiple
-                else "Reply with exactly one label.")
+            system += "\n\n" + label_instruction(labels, multiple)
         return self.client.complete(system, text)
 
 

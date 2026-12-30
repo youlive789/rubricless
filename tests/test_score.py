@@ -1,5 +1,6 @@
 import json
 import random
+import sys
 import time
 
 import pytest
@@ -8,7 +9,7 @@ from rubricless import Candidate
 from rubricless.agent import AgentSpec
 from rubricless.cli import main
 from rubricless.compare import Comparison
-from rubricless.score import LOGGED, format_misses, format_result, paired_p, score
+from rubricless.score import LOGGED, format_misses, format_result, make_candidate, paired_p, score
 
 SPEC = AgentSpec(agent="router", description="d", output=["x", "y"])
 TEXT = AgentSpec(agent="writer", description="d", output="text", principles=["be brief"])
@@ -152,3 +153,27 @@ def test_free_text_answers_go_straight_into_compare(tmp_path, monkeypatch, capsy
     assert "my prompt" in seen and len(seen) == 2 and "rubricless compare" in out
     a, b = sorted(tmp_path.glob("score-*/ollama*.jsonl"))
     assert len(Comparison(a, b, tmp_path).pairs) == 6
+
+
+def test_your_own_agent_is_run_as_it_is(tmp_path):
+    (tmp_path / "bot.py").write_text("import sys\nt = sys.stdin.read()\nif '오류' in t: sys.exit('no')\n"
+                                     "print('환불' if '돈' in t else '모름')\n", encoding="utf-8")
+    spec = AgentSpec(agent="분류", description="d", output=["환불", "배송"])
+    rows = write(tmp_path / "in.jsonl", [{"id": str(i), "input": t, "expected": "환불", "source": "generated"}
+                                         for i, t in enumerate(["돈 주세요", "언제 와요", "오류"])])
+    bot = make_candidate(f'run:"{sys.executable}" "{tmp_path / "bot.py"}"@v1', spec)
+    r = score(spec, rows, [bot], runs_dir=tmp_path)
+    assert (r["scores"]["v1"]["right"], r["scores"]["v1"]["unreadable"], r["no_reply"]) == (1, 1, {"v1": 1})
+    text = format_result(r)
+    assert "'모름'" in text and "Allowed labels" not in text  # nothing is added to your own agent
+    assert "모름" not in "".join(f.read_text(encoding="utf-8") for f in tmp_path.glob("score-*/result-*"))
+    for bad in ("run:python bot.py", "run:@v1", "run:python bot.py@a b"):
+        with pytest.raises(ValueError, match="VERSION"):
+            make_candidate(bad, spec)
+
+
+def test_what_score_adds_to_a_prompt_is_shown(made, tmp_path):
+    slip = cand("slip", lambda t: "y" if t == "secret 2" else truth(t))
+    r = score(SPEC, made, [slip], runs_dir=tmp_path)
+    assert "Allowed labels: x, y Reply with exactly one label." in format_result(r)
+    assert "  x: slip 1" in format_misses(r, made)

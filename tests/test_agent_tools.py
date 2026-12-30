@@ -166,3 +166,13 @@ def test_cli(logs, tmp_path, monkeypatch, capsys):
     assert make_client("ollama:qwen3:8b").model == "qwen3:8b"
     with pytest.raises(ValueError, match="use one of"):
         make_client("gpt")
+
+
+def test_generate_reads_a_bare_list_when_asked_for_one_label():
+    """Half of Haiku's replies for a single label were a list, and the label was left without any hard messages."""
+    def reply(prompt, call):
+        body = {x: [f"{x} {call} {i}" for i in range(k)] for x, k in wanted(prompt).items()}
+        return json.dumps(body if len(body) > 1 else next(iter(body.values())))
+
+    rows = generate(SPEC, Fake(reply), n=48)
+    assert [sum(r["expected"] == x and r["kind"] == "hard" for r in rows) for x in SPEC.labels] == [8, 8, 8]

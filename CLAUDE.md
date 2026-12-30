@@ -41,7 +41,7 @@ rubricless compare a.jsonl b.jsonl   # blind comparison page (id, input, output)
 - `agent.py` — `AgentSpec`, the one file per agent (YAML via the optional `yaml` extra, or JSON). Read answers with `spec.read`, never `parse_label` directly: with `multiple: true` an answer is a set of labels in one written form.
 - `generate.py` — `rubricless generate`: messages per label (half `ordinary`, half `hard`), or questions only for free text. After changing its prompts, repeat the banking77 ordering check (`docs/experiments/golden-set-banking77.md`). For screening candidates, never an accuracy score.
 - `label.py` — `rubricless label`: gold labels from a person on a random draw. The page must never receive the logged output; files never contain texts.
-- `score.py` — `rubricless score`: candidates on a generated or gold set. "Worse" needs the corrected paired test (`test_equal_candidates_are_rarely_called_worse`); never print accuracy for generated inputs. Free-text answer files include inputs, because `compare` needs them.
+- `score.py` — `rubricless score`: candidates on a generated or gold set. "Worse" needs the corrected paired test (`test_equal_candidates_are_rarely_called_worse`); never print accuracy for generated inputs. Free-text answer files include inputs, because `compare` needs them. `run:COMMAND@VERSION` candidates (`ProgramClient`) are the user's own agent; their answers are kept per version name.
 - `web.py` — the local page server shared by `compare` and `label`.
 - `demo.py` — synthetic scenario used by the CLI and the regression test.
 

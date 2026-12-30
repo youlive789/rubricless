@@ -10,3 +10,4 @@ runs/
 .env
 benchmarks/*/data/
 benchmarks/*/out/
+sandbox/

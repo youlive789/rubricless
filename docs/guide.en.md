@@ -114,11 +114,27 @@ rubricless generate reply.yaml --client claude-code:MODEL    # reply.eval.jsonl
 | Labels | messages with the right label (`expected`); half are ordinary (`ordinary`), half are long, vague or close to another label (`hard`) | 100, or 4 per label if there are many |
 | Free text | messages only; with principles, half are ordinary (`ordinary`) and half make the principles hard to keep (`testing`) | 50 |
 
+If you have no model to spare and the writer is also a candidate, read its score as too good. `score` reminds you of it.
+
+If the agent works in a chat, say so in `description` ("a few sentences, no greeting or signature"), or the hard messages come out as long e-mails.
+
 There is one message per line, so open the file in an editor and delete the odd ones. An existing file is never overwritten.
 
 ## 4. Choose a candidate
 
 A candidate is a `MODEL` or a `MODEL@PROMPT_FILE`. Without a prompt file, the rubric file becomes the prompt.
+
+**If your agent does more than send one prompt** (looks up documents, uses tools, checks its answer), test the agent itself with `run:COMMAND@VERSION`:
+
+```bash
+rubricless score reply.yaml reply.eval.jsonl "run:python agent.py --reply@v1" "run:python agent.py --reply --model haiku@v1-haiku"
+```
+
+- The command runs once per message, reads the message from stdin and prints only the answer to stdout, both in UTF-8. For labels it prints the label. An error exit counts as no reply. Up to four run at once.
+- Answers are kept under the version name. **Give a new name whenever the code, prompts or documents change**, or you will see the old answers.
+- It works in `audit` too.
+
+For a `MODEL@PROMPT_FILE` with labels, `score` adds one line after your prompt (`Allowed labels: ... Reply with exactly one label.`) and prints it with the result. Production has to send the same line, or it runs a different prompt than the one you tested. Ollama models run with temperature 0, seed 0, thinking off and a context of 8192 tokens.
 
 ### Labels
 
@@ -127,6 +143,8 @@ rubricless score router.yaml router.eval.jsonl ollama:qwen3:8b ollama:qwen3:8b@v
 ```
 
 Drop the candidates marked `worse than the best`. `not told apart` does not mean they are equally good; it means **this set cannot tell**. Do not name a winner because of a few more right answers. In [our banking77 test](experiments/golden-set-banking77.md) (Korean) a generated set ordered candidates at least 5 points apart correctly, but swapped two that were 3.5 points apart, and its accuracy numbers were off by up to 16 points. That is why no percentage is shown.
+
+**When the candidates left are not told apart,** decide on something else, and write down which before you look: the errors that cost most (`--misses` counts them per label, for example missed security reports), then price, speed, and what is simplest to run. Real inputs after launch settle the rest.
 
 **Add `--misses` to see where candidates went wrong.** It uses the answers already collected and makes no new calls.
 
@@ -138,6 +156,7 @@ rubricless score router.yaml router.eval.jsonl ollama:qwen3:8b ollama:qwen3:8b@v
 | --- | --- |
 | a message every candidate got wrong | suspect the expected label or the border in the rubric first |
 | errors on one border (`most often wrong: refund -> shipping 8`) | state that border in the candidate prompt and run it as a new candidate |
+| many errors on one costly label (`missed per label`) | compare the candidates on that label, not on the total |
 | errors all over | more likely the model's limit than the prompt's |
 
 Once you have fixed a prompt by looking at the misses, its score on the same set goes up by itself. Check it on **a newly generated set**.
@@ -149,9 +168,9 @@ rubricless score reply.yaml reply.eval.jsonl anthropic:MODEL@v1.txt anthropic:MO
 rubricless compare ANSWERS_1 ANSWERS_2     # score prints this command for you
 ```
 
-Read a few lines of the answer files first. If replies come with "Here is a draft" or notes around them, they cannot be sent as they are. Adding "output only the reply" to the prompt file and running again is quicker than judging 50 pairs.
+The answers are files with `id`, `input` and `output`, so you can also make them yourself. Read a few lines first. If replies come with "Here is a draft" or notes around them, they cannot be sent as they are. Adding "output only the reply" to the prompt file and running again is quicker than judging 50 pairs.
 
-`compare` shows two answers side by side without saying which candidate wrote them and asks only which is better. It helps to keep the principles next to you. You can stop at any time and the result stays valid. A 70:30 preference needs about 60 decided pairs, so if the default 50 messages end in "not known yet", make more with `generate --n 100 --out NEW_FILE`.
+`compare` shows two answers side by side without saying which candidate wrote them and asks only which is better. It helps to keep the principles next to you. A candidate with a fixed greeting can be recognised after a few pairs; judge the content, or let someone pick who has not seen the prompts. As with labels, compare on a newly generated set after fixing a prompt by its answers. You can stop at any time and the result stays valid. A 70:30 preference needs about 60 decided pairs, so if the default 50 messages end in "not known yet", make more with `generate --n 100 --out NEW_FILE`.
 
 ## 5. After launch: switch to real inputs
 
