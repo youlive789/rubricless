@@ -337,7 +337,7 @@ PFN-OPE 초록만 직접 확인했고 나머지는 검색 요약 기준이다. �
 - [ ] **원칙 기반 평가** (보류: 시험에서 LLM 판정이 사람과 맞지 않음): 사람이 쓴 짧은 원칙 + 원칙별 신뢰도 측정 ([설계 초안](principles.md), [시험 계획](experiments/principles-pilot.md)). 정답이 없는 태스크와 로그가 없는 초기 단계용
 - [x] 가려진 비교 명령 (`rubricless compare`, §5)
 - [x] 초기 셋 생성 명령 (`rubricless generate`): YAML → 라벨별 질문 ([시험](experiments/golden-set-banking77.md) 통과)
-- [x] 채점 명령 (`rubricless score`): 만든 셋이나 정답을 단 셋으로 후보를 채점한다. 글쓰기면 답을 모아 `compare`로 넘긴다
+- [x] 채점 명령 (`rubricless score`): 만든 셋이나 정답을 단 셋으로 후보를 채점한다. 글쓰기면 답을 모아 `compare`로 넘긴다. `run:명령@버전`으로 문서 검색과 도구까지 포함한 에이전트 자체도 채점한다
 - [x] 정답 달기 화면 (`rubricless label`): 실제 입력의 무작위 표본에 사람이 정답을 단다. 결과를 `gold_labels`로 바로 쓴다
 - [x] 초기 루브릭 쓰는 법과 시작 가이드 (§1.2, [가이드](guide.ko.md))
 - [x] 라벨 설명을 넣으면 만든 셋이 나아지는지 시험: 나아지지 않았다. 평균 차이 9.4%p, 이름만 7.8%p ([시험](experiments/golden-set-banking77.md) 6절)

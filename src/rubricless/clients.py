@@ -112,6 +112,29 @@ class ClaudeCodeClient(LLMClient):
         return out["result"]
 
 
+class ProgramClient(LLMClient):
+    """Your own agent, with its retrieval, tools and checks: one run per input, input on stdin, answer on stdout (UTF-8).
+
+    It gets the input only; no prompt or list of labels is added.
+    """
+
+    def __init__(self, command: str, timeout: float = 300):
+        self.command, self.timeout, self.name = command, timeout, f"run:{command}"
+
+    def complete(self, system: str, user: str) -> str:
+        import os
+        import subprocess
+
+        # PYTHONUTF8: a Python agent on Windows would otherwise read and write the local code page
+        r = subprocess.run(self.command, shell=True, input=user.encode(), capture_output=True, timeout=self.timeout,
+                           env={**os.environ, "PYTHONUTF8": "1"})
+        out = r.stdout.decode("utf-8").strip()
+        if r.returncode or not out:
+            raise RuntimeError(f"{self.command!r} exited with {r.returncode} and {'no' if not out else 'an'} answer: "
+                               f"{r.stderr.decode('utf-8', 'replace').strip()[-300:]}")
+        return out
+
+
 def make_client(spec: str, max_tokens: int = 300) -> LLMClient:
     """`provider:model`, e.g. anthropic:<model>, openai:<model>, ollama:qwen3:8b, claude-code:<model>."""
     provider, _, model = spec.partition(":")

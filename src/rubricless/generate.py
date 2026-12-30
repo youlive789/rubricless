@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import random
+import sys
 from math import ceil
 from typing import Any, Iterable
 
@@ -71,7 +72,12 @@ def parse(raw: str, kind: type) -> Any:
 
 class _Writer:
     def __init__(self, client: LLMClient):
-        self.client, self.seen = client, set()
+        self.client, self.seen, self.calls = client, set(), 0
+
+    def ask(self, prompt: str) -> str:
+        self.calls += 1
+        print(f"  call {self.calls} to {self.client.name} ({len(self.seen)} messages so far)", file=sys.stderr, flush=True)
+        return self.client.complete(SYSTEM, prompt)
 
     def fresh(self, texts: Any, limit: int) -> list[str]:
         """New, non-empty messages. The same text under two labels would have two right answers."""
@@ -108,10 +114,13 @@ def _by_label(spec: AgentSpec, w: _Writer, each: int, kind: str, per_call: int, 
         if not batches[0]:
             break
         for batch in batches:
-            reply = parse(w.client.complete(SYSTEM, BY_LABEL.format(
+            raw = w.ask(BY_LABEL.format(
                 agent=spec.agent, description=spec.description, labels=listing, kind=kind,
                 wanted="\n".join(f"- {x}: {k}" for x, k in batch.items()),
-                avoid=_avoid(t for x in batch for t in got[x]))), dict)
+                avoid=_avoid(t for x in batch for t in got[x])))
+            reply = parse(raw, dict)
+            if len(batch) == 1 and not reply:  # asked for one label, models often send the bare list
+                reply = dict.fromkeys(batch, parse(raw, list))
             for x, k in batch.items():
                 got[x] += w.fresh(reply.get(x), k)
     return [{"input": t, "expected": x} for x, texts in got.items() for t in texts]
@@ -135,7 +144,7 @@ def _free(spec: AgentSpec, w: _Writer, n: int) -> list[dict]:
             want = min(target - len(got), PER_LABEL)
             if want <= 0:
                 break
-            got += w.fresh(parse(w.client.complete(SYSTEM, FREE.format(
+            got += w.fresh(parse(w.ask(FREE.format(
                 agent=spec.agent, description=spec.description, n=want, kind=text, avoid=_avoid(got))), list), want)
         rows += [{"input": t, "kind": kind} for t in got]
     return rows

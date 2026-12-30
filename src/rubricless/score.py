@@ -16,8 +16,8 @@ from typing import Optional, Sequence
 
 from . import __version__
 from .agent import AgentSpec
-from .candidate import INVALID, Candidate
-from .clients import make_client
+from .candidate import INVALID, Candidate, label_instruction
+from .clients import ProgramClient, make_client
 from .sources import input_rows
 from .utils import read_rows, stable_hash, wilson
 
@@ -38,7 +38,13 @@ def default_prompt(spec: AgentSpec) -> str:
 
 
 def make_candidate(text: str, spec: AgentSpec) -> Candidate:
-    """`PROVIDER:MODEL`, or `PROVIDER:MODEL@prompt.txt` to use your own system prompt."""
+    """`PROVIDER:MODEL`, or `PROVIDER:MODEL@prompt.txt` to use your own system prompt, or `run:COMMAND@VERSION` for your own agent."""
+    if text.startswith("run:"):
+        command, _, version = text[4:].rpartition("@")
+        if not command.strip() or not re.fullmatch(r"[\w.-]+", version):
+            raise ValueError(f"{text!r}: write run:COMMAND@VERSION. Answers are kept per version, so give a new one whenever "
+                             "the program, its prompts or its documents change")
+        return Candidate(version, client=ProgramClient(command.strip()))
     model, _, path = text.partition("@")
     prompt = Path(path).read_text(encoding="utf-8-sig").strip() if path else default_prompt(spec)
     return Candidate(model + (f"@{Path(path).stem}" if path else ""), system_prompt=prompt,
@@ -68,6 +74,8 @@ def collect(cand: Candidate, rows: dict[str, str], ask: Sequence[str], file: Pat
         file.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in fresh.values()), encoding="utf-8")
     out = {i: r["output"] for i, r in fresh.items()}
     todo = [i for i in ask if i not in out]
+    if kept := len(ask) - len(todo):
+        print(f"  {cand.name}: {kept} answers kept from earlier", file=sys.stderr, flush=True)
     failed = 0
     pool = ThreadPoolExecutor(WORKERS)
     try:
@@ -168,6 +176,10 @@ def score(spec: AgentSpec, inputs: str | Path, candidates: Sequence[Candidate], 
                             if (wrong := {n: outputs[n][i] for n in hits if not hits[n][j]})]
     (folder / f"result-{stable_hash([result['set_hash'], sorted(c.version for c in candidates)])}.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    if labels:  # for the screen only: a reply may repeat its input
+        result["unreadable_replies"] = {n: [r[i] for i in used if spec.read(r[i]) == INVALID] for n, r in replies.items()}
+        if any(not isinstance(c.client, ProgramClient) for c in candidates):
+            result["added"] = " ".join(label_instruction(labels, spec.multiple).split())
     return result
 
 
@@ -178,6 +190,10 @@ def format_misses(r: dict, inputs: str | Path) -> str:
     missed = [(m, {n: x for n, x in m["answers"].items() if n in running}) for m in r["misses"]]
     missed = sorted((m for m in missed if m[1]), key=lambda m: (-len(m[1]), m[0]["expected"]))
     lines = []
+    if missed:
+        lines.append("missed per label:")
+        lines += [f"  {y}: " + ", ".join(f"{n} {sum(m['expected'] == y and n in wrong for m, wrong in missed)}" for n in running)
+                  for y in sorted({m["expected"] for m, _ in missed})]
     for m, wrong in missed:
         everyone = len(running) > 1 and len(wrong) == len(running)
         text = " ".join(rows[m["id"]]["input"].split())
@@ -201,6 +217,8 @@ def format_result(r: dict) -> str:
             mixed = Counter((m["expected"], m["answers"][name]) for m in r["misses"] if name in m["answers"])
             if mixed and not s["worse_than_best"]:
                 lines.append(f"  {'':<{width}}  most often wrong: " + ", ".join(f"{y} -> {x} {k}" for (y, x), k in mixed.most_common(3)))
+            if bad := r.get("unreadable_replies", {}).get(name):
+                lines.append(f"  {'':<{width}}  unreadable (not exactly one of the labels), e.g. {' '.join(bad[0].split())[:80]!r}")
         left = [n for n, s in r["scores"].items() if not s["worse_than_best"]]
         if len(left) > 1:
             lines.append(f"not told apart: {', '.join(left)}")
@@ -211,6 +229,8 @@ def format_result(r: dict) -> str:
         lines += [f"{r['n']} answers from each candidate:"] + [f"  {f}" for f in files]
         if len(files) > 1:
             lines += ["let a person choose:"] + [f'  rubricless compare "{files[0]}" "{f}"' for f in files[1:]]
+    if r.get("added"):
+        lines.append(f'After every prompt this was sent too, so production needs it as well: "{r["added"]}"')
     for name, k in r["no_reply"].items():
         lines.append(f"{name} gave no reply to {k} inputs; those are left out for everyone. Run again to retry them.")
     if r["wrote_the_set"]:
