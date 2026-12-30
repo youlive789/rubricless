@@ -208,7 +208,7 @@ class Estimator(Protocol):
 | Estimator | Status | Notes |
 | --- | --- | --- |
 | `KNNEstimator` | available | offline baseline; nearest inputs that logged the same output. Biased on its own; use with PPI |
-| `LLMInContextEstimator` | available | logged examples in context, predicts the new reward. Told right from wrong answers better than KNN with Claude Haiku on one dataset, but not with Qwen3 4B ([test](docs/experiments/llm-estimator-banking77.md), Korean); the `anthropic` and `openai` clients have not been run against the real APIs |
+| `LLMInContextEstimator` | available | logged examples in context, predicts the new reward. Told right from wrong answers better than KNN with Claude Haiku on one dataset, but not with Qwen3 4B ([test](docs/experiments/llm-estimator-banking77.md), Korean). With 100 gold labels it did not narrow the corrected interval, so KNN is enough there ([test](docs/experiments/few-labels.md), Korean); the `anthropic` and `openai` clients have not been run against the real APIs |
 | Feedback-derived judge | on hold | extracts criteria from people's choices; [our experiments](docs/experiments/helpsteer2-concept.md) gave no evidence that it beats simple methods |
 | PFN-OPE | blocked | pretrained amortized OPE estimator; no public code or checkpoint found (December 2026) |
 

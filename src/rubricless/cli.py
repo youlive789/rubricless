@@ -107,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "generate":
         from .agent import load_agent
         from .clients import make_client
-        from .generate import generate
+        from .generate import generate, pairs
 
         out = Path(args.out or Path(args.agent).with_suffix(".eval.jsonl"))
         try:
@@ -124,6 +124,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{len(rows)} messages written to {out}")
         if spec.labels and args.n and len(rows) > args.n:
             print(f"more than {args.n}, because every label gets the same number")
+        if spec.multiple and (left_out := [p for p in pairs(spec) if all(r["expected"] != p for r in rows)]):
+            print(f"the model wrote nothing for: {'; '.join(left_out)}. If real messages need these together, add some by hand")
         if spec.labels:
             counts = {x: sum(x in spec.split(r["expected"]) for r in rows) for x in spec.labels}
             short = [x for x, k in counts.items() if k < max(counts.values())] if not spec.multiple else [x for x, k in counts.items() if not k]

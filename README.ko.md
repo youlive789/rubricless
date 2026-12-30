@@ -208,7 +208,7 @@ class Estimator(Protocol):
 | 추정기 | 상태 | 설명 |
 | --- | --- | --- |
 | `KNNEstimator` | 사용 가능 | 오프라인 기준선. 가까운 입력 중 같은 출력을 낸 로그의 보상. 단독으로는 편향이 있어 PPI와 함께 사용 |
-| `LLMInContextEstimator` | 사용 가능 | 로그 예시를 컨텍스트로 넣고 새 보상 예측. 데이터셋 하나에서 Claude Haiku로는 KNN보다 맞은 답을 잘 가렸고 Qwen3 4B로는 아니었다([시험](docs/experiments/llm-estimator-banking77.md)). `anthropic`, `openai` 클라이언트는 실제 API로 돌려 보지 않았다 |
+| `LLMInContextEstimator` | 사용 가능 | 로그 예시를 컨텍스트로 넣고 새 보상 예측. 데이터셋 하나에서 Claude Haiku로는 KNN보다 맞은 답을 잘 가렸고 Qwen3 4B로는 아니었다([시험](docs/experiments/llm-estimator-banking77.md)). 정답 100건을 달면 보정한 구간이 KNN보다 좁아지지 않아 KNN으로 충분하다([시험](docs/experiments/few-labels.md)). `anthropic`, `openai` 클라이언트는 실제 API로 돌려 보지 않았다 |
 | 피드백 유도 judge | 보류 | 사람의 선택에서 기준을 추출. [실험](docs/experiments/helpsteer2-concept.md)에서 단순한 방법보다 낫다는 증거가 없었음 |
 | PFN-OPE | 막힘 | 사전학습된 amortized OPE 추정기. 공개된 코드나 체크포인트를 찾지 못했다 (2026년 12월) |
 

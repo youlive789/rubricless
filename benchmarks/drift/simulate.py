@@ -4,7 +4,7 @@ Fixed before running: with no change at most 2% of streams raise an alarm, also 
 weeks; with 2,000 logs before and 500 after, a score drop of 0.15 and a label share going from 10% to 20% are each
 seen in at least 80% of streams. First method (two confidence sequences that must not overlap): no false alarm, but
 only 36% and 9% seen, so it failed. The method now in drift.py was then run on new random streams, with two more
-no-change cases added beforehand: 40 labels of which most are rare, and scores between 0 and 1. "people" and "days" are not covered by the promise (logs are not independent
+no-change cases added beforehand (and once more, on new streams again, after giving the score half of ALPHA): 40 labels of which most are rare, and scores between 0 and 1. "people" and "days" are not covered by the promise (logs are not independent
 there); they only show how bad it gets.
 
     python benchmarks/drift/simulate.py
@@ -43,7 +43,7 @@ def stream(rng, before, after, drop=0.0, share=0.1, kind="iid"):
 
 def run(args):
     kind, before, after, drop, share, daily, seed = args
-    logs = stream(random.Random("second" + str(args)), before, after, drop, share, kind)
+    logs = stream(random.Random("third" + str(args)), before, after, drop, share, kind)
     looks = [SINCE + timedelta(days=d) for d in range(1, 57)] if daily else [None]
     seen = set()
     for end in looks:
