@@ -28,7 +28,7 @@ KNOWN_SIGNALS = {
     "escalated": "handed to a senior person or another team",
     "regenerated": "user asked for a new output",
     "discarded": "output thrown away",
-    "edit_distance": "normalized edit distance between output and what was sent",
+    "edit_distance": "0 to 1: share of the output that was changed before sending; 0 = sent as it was",
     "outcome": "downstream result (task completed, reopened, ...)",
     "dwell": "seconds spent looking at the output",
 }

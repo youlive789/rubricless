@@ -54,6 +54,7 @@ def test_marks_only_clearly_worse_and_reruns_ask_nothing(made, tmp_path):
         "good": (60, False), "near": (59, False), "bad": (30, True)}
     assert r["generated"] and r["wrote_the_set"] == ["bad"]
     text = format_result(r)
+    assert "59 right, 1 answers unlike the best" in text
     assert "%" not in text and "not told apart: good, near" in text  # no accuracy from generated inputs
     assert score(SPEC, made, [good, near, bad], runs_dir=tmp_path) == r and len(good.client.asked) == 60
     assert all("secret" not in f.read_text(encoding="utf-8") for f in tmp_path.glob("score-*/*"))
@@ -123,7 +124,7 @@ def test_gold_from_label_scores_real_inputs_next_to_the_logged_output(tmp_path):
     gold.write_text(json.dumps({str(i): "xy"[i % 2] for i in range(40)}), encoding="utf-8")
     c = cand("new", truth)
     r = score(SPEC, logs, [c], gold, tmp_path)
-    assert len(c.client.asked) == 40 and r["scores"][LOGGED] == {"right": 20, "unreadable": 0, "worse_than_best": True}
+    assert len(c.client.asked) == 40 and r["scores"][LOGGED] == {"right": 20, "unreadable": 0, "unlike_best": 20, "worse_than_best": True}
     assert "40 right = 100% [91%, 100%]" in format_result(r)
     with pytest.raises(ValueError, match="rubricless label"):
         score(SPEC, logs, [c], runs_dir=tmp_path)
@@ -183,10 +184,12 @@ def test_what_score_adds_to_a_prompt_is_shown(made, tmp_path):
     assert "  x: slip 1" in format_misses(r, made)
 
 
-def test_output_in_an_old_code_page_does_not_stop_the_command(tmp_path):
+@pytest.mark.parametrize("env, shown", [({"PYTHONIOENCODING": "cp949"}, "[x] ?"), ({"MSYSTEM": "MINGW64"}, "[x] \U0001f60a")])
+def test_piped_output_is_readable_and_never_stops(tmp_path, env, shown):
     """On Korean Windows a pipe is cp949; one emoji in a message used to end `score` without a result."""
     write(tmp_path / "in.jsonl", [{"id": "1", "input": "\U0001f60a", "expected": "x", "source": "generated"}])
     (tmp_path / "a.json").write_text('{"agent": "a", "description": "d", "output": ["x", "y"]}', encoding="utf-8")
+    base = {k: v for k, v in os.environ.items() if k not in ("MSYSTEM", "PYTHONUTF8", "PYTHONIOENCODING")}
     r = subprocess.run([sys.executable, "-m", "rubricless.cli", "score", "a.json", "in.jsonl", "run:echo y@v1", "--misses"], cwd=tmp_path,
-                       capture_output=True, env={**os.environ, "PYTHONIOENCODING": "cp949", "PYTHONPATH": str(SRC)})
-    assert r.returncode == 0 and b"[x] ?" in r.stdout, r.stderr
+                       capture_output=True, env={**base, **env, "PYTHONPATH": str(SRC)})
+    assert r.returncode == 0 and shown.encode() in r.stdout, r.stderr

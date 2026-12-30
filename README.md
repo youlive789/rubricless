@@ -185,7 +185,7 @@ The schema is the project's public contract. Any service that writes these field
 | --- | --- | --- |
 | `id`, `input`, `output` | yes | the logged interaction |
 | `policy_version` | yes | model and prompt version that produced `output` |
-| `signals` | yes | feedback, e.g. `accepted`, `override` + `corrected_output`, `escalated`, `edit_distance` |
+| `signals` | yes | feedback, e.g. `accepted`, `override` + `corrected_output`, `escalated`, `edit_distance` (0 to 1, the share of the output that was changed; 0 means sent as it was) |
 | `signal_status` | yes | `final`, `pending` (feedback may still arrive) or `none` (settled with no feedback — **not** a success) |
 | `timestamp` | yes | when it happened |
 | `selection_reason` | recommended | why this model served the request (for confounding correction) |

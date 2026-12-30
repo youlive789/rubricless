@@ -200,7 +200,7 @@ rubricless ab reply.yaml logs.jsonl prod-v3 prod-v4 --share 0.2     # prod-v4 go
 ```
 
 - Split **at the same time and at random**. Serving v3 this week and v4 the next gets no verdict.
-- Log the version in `policy_version`, and `accepted`, `edit_distance` (or `override` with `corrected_output`) and `discarded` in `signals`.
+- Log the version in `policy_version`, and `accepted`, `edit_distance` (0 to 1, the share that was changed; or `override` with `corrected_output`) and `discarded` in `signals`.
 - If a person always sees the same version, log `actor_id` too; each person then counts once.
 - Look whenever you like. A score gap of 0.1 needs about 1,000 records in both versions together.
 

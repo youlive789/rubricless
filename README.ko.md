@@ -185,7 +185,7 @@ rubricless audit router.yaml logs.jsonl ollama:qwen3:8b@v2.txt --check  # CI용:
 | --- | --- | --- |
 | `id`, `input`, `output` | 필수 | 기록된 상호작용 |
 | `policy_version` | 필수 | `output`을 낸 모델·프롬프트 버전 |
-| `signals` | 필수 | 피드백. 예: `accepted`, `override` + `corrected_output`, `escalated`, `edit_distance` |
+| `signals` | 필수 | 피드백. 예: `accepted`, `override` + `corrected_output`, `escalated`, `edit_distance`(0~1, 답에서 고친 비율. 0이면 그대로 보냄) |
 | `signal_status` | 필수 | `final`, `pending`(피드백이 아직 올 수 있음), `none`(피드백 없이 확정 — 성공이 **아님**) |
 | `timestamp` | 필수 | 발생 시각 |
 | `selection_reason` | 권장 | 이 모델이 요청을 처리하게 된 이유 (교란 보정용) |
