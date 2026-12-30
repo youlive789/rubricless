@@ -117,7 +117,7 @@ def _by_label(spec: AgentSpec, w: _Writer, each: int, kind: str, per_call: int, 
     return [{"input": t, "expected": x} for x, texts in got.items() for t in texts]
 
 
-def _pairs(spec: AgentSpec) -> list[str]:
+def pairs(spec: AgentSpec) -> list[str]:
     """As many pairs as labels, every label in at least one."""
     order = list(spec.labels)
     random.Random(0).shuffle(order)
@@ -152,7 +152,7 @@ def generate(spec: AgentSpec, client: LLMClient, n: int | None = None) -> list[d
         each = ceil(n / len(spec.labels))
         rows = [{**r, "kind": kind} for kind, k, text, per_call in (
             ("ordinary", each - each // 2, PLAIN, PER_CALL), ("hard", each // 2, PAIRS if spec.multiple else HARD, PER_CALL_HARD))
-            for r in _by_label(spec, w, k, text, per_call, _pairs(spec) if spec.multiple and kind == "hard" else spec.labels)]
+            for r in _by_label(spec, w, k, text, per_call, pairs(spec) if spec.multiple and kind == "hard" else spec.labels)]
     else:
         rows = _free(spec, w, n)
     if not rows:

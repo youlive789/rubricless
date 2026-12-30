@@ -166,7 +166,7 @@ rubricless score router.yaml logs.jsonl ollama:qwen3:8b --gold runs/gold-ID.json
 
 - Now you get accuracy with an interval, next to the logged output (the model in production).
 - 100 labels only show large differences: candidates about 20 points behind were caught in 81–95% of draws. For smaller ones label more, or use [`Evaluator`](../README.md#usage-comparing-on-production-logs) on logs with feedback; the same gold file goes in as `gold_labels`.
-- **After a small change to the production prompt**, `rubricless audit router.yaml logs.jsonl CANDIDATE` needs the fewest labels: it asks only where the answers differ and stops once the answer is known. Write how much the error rate may grow into `gate:` in the rubric file before you see any result ([example](../README.md#after-a-small-prompt-change)). Labels made with `label` go in with `--gold` and are not asked again. Models run 100 logs at a time and stop at the verdict too; `--n` is the most they will ever be asked.
+- **After a small change to the production prompt**, `rubricless audit router.yaml logs.jsonl CANDIDATE` needs the fewest labels: it asks only where the answers differ and stops once the answer is known. Write how much the error rate may grow into `gate:` in the rubric file before you see any result ([example](../README.md#after-a-small-prompt-change)). Labels made with `label` go in with `--gold` and are not asked again. Models run 100 logs at a time and stop at the verdict too; `--n` is the most they will ever be asked. `audit` stands one wrong label in ten, but not one in five: if the task is confusing, let a second person label some with `label --by NAME` first and look at how often the two agree.
 - Do not change `logs.jsonl` while labeling: if the inputs or the list of labels change, labeling starts over. A finished gold file stays usable.
 - Do not let an LLM write the gold labels. In our test the model that wrote them gained 9 points.
 
@@ -205,7 +205,7 @@ A better step does not guarantee a better result overall. Check the whole with `
 rubricless drift router.yaml logs.jsonl --since 2026-05-01 --check
 ```
 
-It compares the logs since that date with the ones before: the feedback score, and for labels how often each one is given. About 500 new logs show a drop of 0.15 in the score; 0.05 takes thousands ([simulation](experiments/drift-simulation.md), Korean). When it fires, look at new inputs first: `label` a fresh draw and `score` again. Without `--since` it looks at the last seven days.
+It compares the logs since that date with the ones before: the feedback score, and for labels how often each one is given. With 2,000 logs before, about 500 new ones show a drop of 0.15 in the score; 0.05 takes thousands, and 300 new logs often miss even a clear change ([simulation](experiments/drift-simulation.md), Korean). When it fires, look at new inputs first: `label` a fresh draw and `score` again. Without `--since` it looks at the last seven days.
 
 ## When the rubric changes
 

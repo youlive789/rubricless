@@ -78,6 +78,20 @@ def test_answers_are_not_reused_after_the_labels_change(tmp_path):
     assert len(client.systems) == 8
 
 
+def test_command_says_which_pairs_are_missing(tmp_path, monkeypatch, capsys):
+    from rubricless.cli import main
+
+    def reply(prompt):
+        wanted = [x[2:].rsplit(": ", 1) for x in prompt.split("Write:\n")[1].split("\n") if x.startswith("- ")]
+        return json.dumps({x: [f"{x} {len(client.systems)} {i}" for i in range(int(k))] for x, k in wanted if x != "refund, other"})
+
+    client = Client(reply)
+    monkeypatch.setattr("rubricless.clients.make_client", lambda *a, **k: client)
+    (tmp_path / "a.json").write_text(SPEC.model_dump_json(), encoding="utf-8")
+    assert main(["generate", str(tmp_path / "a.json"), "--client", "x", "--n", "12"]) == 0
+    assert "wrote nothing for: refund, other." in capsys.readouterr().out
+
+
 def test_generate_writes_single_labels_and_pairs():
     def reply(prompt):
         wanted = [x[2:].rsplit(": ", 1) for x in prompt.split("Write:\n")[1].split("\n") if x.startswith("- ")]

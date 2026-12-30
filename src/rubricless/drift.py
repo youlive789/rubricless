@@ -51,7 +51,9 @@ def watch(spec: AgentSpec, before: list[LogRecord], after: list[LogRecord]) -> d
     out = {}
     for name, (old, new) in watched.items():
         a, b = fmean(old), fmean(new)
-        changed = moved(old, new, ALPHA / len(watched))
+        # half for the score, or with many labels a real drop in it would take far more logs to show
+        share = 1 if len(watched) == 1 else 1 / 2 if name == "feedback score" else 1 / 2 / (len(watched) - 1)
+        changed = moved(old, new, ALPHA * share)
         out[name] = {"before": round(a, 4), "after": round(b, 4), "changed": ("up" if b > a else "down") if changed else None}
     return out
 
