@@ -1,7 +1,10 @@
 import json
+import os
 import random
+import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -11,6 +14,7 @@ from rubricless.cli import main
 from rubricless.compare import Comparison
 from rubricless.score import LOGGED, format_misses, format_result, make_candidate, paired_p, score
 
+SRC = Path(__file__).parents[1] / "src"
 SPEC = AgentSpec(agent="router", description="d", output=["x", "y"])
 TEXT = AgentSpec(agent="writer", description="d", output="text", principles=["be brief"])
 
@@ -177,3 +181,12 @@ def test_what_score_adds_to_a_prompt_is_shown(made, tmp_path):
     r = score(SPEC, made, [slip], runs_dir=tmp_path)
     assert "Allowed labels: x, y Reply with exactly one label." in format_result(r)
     assert "  x: slip 1" in format_misses(r, made)
+
+
+def test_output_in_an_old_code_page_does_not_stop_the_command(tmp_path):
+    """On Korean Windows a pipe is cp949; one emoji in a message used to end `score` without a result."""
+    write(tmp_path / "in.jsonl", [{"id": "1", "input": "\U0001f60a", "expected": "x", "source": "generated"}])
+    (tmp_path / "a.json").write_text('{"agent": "a", "description": "d", "output": ["x", "y"]}', encoding="utf-8")
+    r = subprocess.run([sys.executable, "-m", "rubricless.cli", "score", "a.json", "in.jsonl", "run:echo y@v1", "--misses"], cwd=tmp_path,
+                       capture_output=True, env={**os.environ, "PYTHONIOENCODING": "cp949", "PYTHONPATH": str(SRC)})
+    assert r.returncode == 0 and b"[x] ?" in r.stdout, r.stderr

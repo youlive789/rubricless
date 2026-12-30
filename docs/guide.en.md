@@ -34,7 +34,7 @@ output:
 ```
 
 - Give each label one line. **The border with the label it is confused with** matters more than a list of what belongs.
-- Keep a label (`other`) for inputs that fit nowhere.
+- Keep a label (`other`) for inputs that fit nowhere. Without one they end up under some other label and nobody notices.
 - If two labels fit the same message, merge them or say which one wins.
 - **If one input can hold two requests, write the rule in `description`**, for example "If there are several requests, the first one decides." This is common in long inputs such as e-mails. With the rule, `generate` writes such messages too, and people label them the same way. If the agent must return both labels, add `multiple: true` instead (below).
 - Quote `yes`, `no`, `on`, `off` and numbers; YAML reads them as something else.
@@ -118,7 +118,7 @@ If you have no model to spare and the writer is also a candidate, read its score
 
 If the agent works in a chat, say so in `description` ("a few sentences, no greeting or signature"), or the hard messages come out as long e-mails.
 
-There is one message per line, so open the file in an editor and delete the odd ones. An existing file is never overwritten.
+There is one message per line, so open the file in an editor and delete the odd ones. Read the first set in full. For later sets of the same rubric, reading what `--misses` prints is enough: in [our trial](experiments/helpdesk-trial.md) (Korean) one person read 298 labeled messages in three sets, deleted 7 and changed no label. An existing file is never overwritten.
 
 ## 4. Choose a candidate
 
@@ -161,6 +161,8 @@ rubricless score router.yaml router.eval.jsonl ollama:qwen3:8b ollama:qwen3:8b@v
 
 Once you have fixed a prompt by looking at the misses, its score on the same set goes up by itself. Check it on **a newly generated set**.
 
+**Do not keep polishing on generated sets.** In the trial two rounds of fixes gained 2 messages in 100 on a fresh generated set and lost 3 in 60 on messages written separately (possibly chance, but no sign of a gain). Once the clearly worse candidates are gone, launch the simplest one left and improve it on real inputs.
+
 ### Free text
 
 ```bash
@@ -168,13 +170,13 @@ rubricless score reply.yaml reply.eval.jsonl anthropic:MODEL@v1.txt anthropic:MO
 rubricless compare ANSWERS_1 ANSWERS_2     # score prints this command for you
 ```
 
-The answers are files with `id`, `input` and `output`, so you can also make them yourself. Read a few lines first. If replies come with "Here is a draft" or notes around them, they cannot be sent as they are. Adding "output only the reply" to the prompt file and running again is quicker than judging 50 pairs.
+The answers are files with `id`, `input` and `output`, so you can also make them yourself; `compare FILE_1 FILE_2 --report` checks that the two files match. Read a few lines first. If replies come with "Here is a draft" or notes around them, they cannot be sent as they are. Adding "output only the reply" to the prompt file and running again is quicker than judging 50 pairs.
 
 `compare` shows two answers side by side without saying which candidate wrote them and asks only which is better. It helps to keep the principles next to you. A candidate with a fixed greeting can be recognised after a few pairs; judge the content, or let someone pick who has not seen the prompts. As with labels, compare on a newly generated set after fixing a prompt by its answers. You can stop at any time and the result stays valid. A 70:30 preference needs about 60 decided pairs, so if the default 50 messages end in "not known yet", make more with `generate --n 100 --out NEW_FILE`.
 
 ## 5. After launch: switch to real inputs
 
-The generated set is temporary. Replace it once real inputs arrive, and write logs in the [log schema](../README.md#log-schema) from the first day.
+The generated set is temporary. Replace it once real inputs arrive, and write logs in the [log schema](../README.md#log-schema) from the first day. `pending` records are left out everywhere, so change them to `none` when you stop waiting for feedback, for example after a week.
 
 **Labels**
 

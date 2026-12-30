@@ -41,7 +41,7 @@ class Audit:
         self.source = open_source(logs)
         self.logs = {r.id: r for r in self.source.read() if r.signal_status != "pending"}
         if not self.logs:
-            raise ValueError("no settled logs")
+            raise ValueError("no settled logs. Records still `pending` are left out; set signal_status to `none` once you stop waiting for feedback")
         self.spec, self.candidates, self.runs_dir = spec, list(candidates), Path(runs_dir)
         # candidates and n are not part of the id: a label says what is right, whoever is audited
         self.id = stable_hash([sorted(spec.labels) + ["multiple"] * spec.multiple, [[i, self.logs[i].input] for i in sorted(self.logs)]])

@@ -50,13 +50,19 @@ class OpenAIClient(LLMClient):
 class OllamaClient(LLMClient):
     """Local models through Ollama's HTTP API. Stdlib only; no SDK needed.
 
-    The host is 127.0.0.1, not localhost: on Windows localhost tries IPv6 first and
+    The host is OLLAMA_HOST or 127.0.0.1, not localhost: on Windows localhost tries IPv6 first and
     loses about 2 s per call.
     """
 
-    def __init__(self, model: str, host: str = "http://127.0.0.1:11434",
+    def __init__(self, model: str, host: str | None = None,
                  think: bool = False, timeout: float = 300, num_ctx: int | None = None):
-        self.model, self.host, self.think, self.timeout = model, host.rstrip("/"), think, timeout
+        import os
+
+        host = host or os.environ.get("OLLAMA_HOST") or "127.0.0.1"
+        if "://" not in host:  # as Ollama reads it: a bare address, port 11434 unless given
+            host = "http://" + host + ("" if ":" in host else ":11434")
+        # 0.0.0.0 is what a server listens on, not an address to call
+        self.model, self.host, self.think, self.timeout = model, host.rstrip("/").replace("//0.0.0.0", "//127.0.0.1"), think, timeout
         self.num_ctx = num_ctx  # Ollama silently cuts prompts longer than its context
         self.name = f"ollama:{model}:think={think}" + (f":ctx{num_ctx}" if num_ctx else "")
 

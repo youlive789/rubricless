@@ -60,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     p_aud.add_argument("--n", type=int, default=500, help="logs to run the candidates on; a larger number continues the same draw")
     p_aud.add_argument("--gold", help="gold-*.json file written by `rubricless label`; those records are not asked again")
     p_aud.add_argument("--runs-dir", default="runs", help="where labels, answers and the result are saved (no texts)")
-    p_aud.add_argument("--report", action="store_true", help="only print the result so far")
+    p_aud.add_argument("--report", action="store_true", help="ask for no labels, only print the result so far (runs candidates that have no answers yet)")
     p_aud.add_argument("--check", action="store_true", help="like --report, and exit with 1 unless every candidate passes (for CI)")
 
     p_ab = sub.add_parser("ab", help="two versions served side by side: whose output do people keep, edit or drop?")
@@ -86,6 +86,9 @@ def main(argv: list[str] | None = None) -> int:
     p_cmp.add_argument("--report", action="store_true", help="only print the result so far")
 
     args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):  # piped on Korean Windows it is cp949, which has no emoji: print "?" instead of stopping
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     if args.cmd == "demo":
         from .demo import run_demo
 
