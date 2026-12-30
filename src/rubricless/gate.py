@@ -83,7 +83,7 @@ class Audit:
         out, i = self.outputs[c.name], self.draw[k]
         if k >= self.asked[c.name]:
             batch = self.draw[k:k + BATCH]
-            replies = collect(c, self.rows, batch, answers_file(self.folder, c, self.spec), self.spec)
+            replies = collect(c, self.rows, batch, answers_file(self.folder, c, self.spec), self.spec, say_kept=False)
             out.update({i: self.spec.read(x) for i, x in replies.items()})
             self.asked[c.name] = k + len(batch)
         return out.get(i)
@@ -107,6 +107,15 @@ class Audit:
             if audit.verdict:
                 break
         return audit, None, used
+
+    def by_label(self, c: Candidate, n: int) -> dict[str, list[int]]:
+        """right label -> [records only the candidate got wrong, records only production got wrong] among the first n compared."""
+        out: dict[str, list[int]] = {}
+        for i in [i for i in self.draw if i in self.outputs[c.name]][:n]:
+            new, old, y = self.outputs[c.name][i], self.logged[i], (self.known.get(i) or (self.answers.get(i),))[0]
+            if new != old and y in (new, old):
+                out.setdefault(y, [0, 0])[y == new] += 1
+        return dict(sorted(out.items(), key=lambda x: x[1][1] - x[1][0]))
 
     @property
     def no_reply(self) -> int:
@@ -133,8 +142,9 @@ class Audit:
             "gate": self.spec.gate.model_dump(), "labels": list(self.spec.labels), "multiple": self.spec.multiple,
             "candidates": {c.name: c.version for c in self.candidates}, "draw": stable_hash(self.draw), "n_sample": len(self.draw),
             "gold_labels": {"n": len(used), "hash": stable_hash([used, sorted(self.known.items())])},
-            "results": {n: {"decision": DECISION[a.verdict], "waiting_for_label": missing is not None, **a.report()}
-                        for n, (a, missing, _) in audits.items()},
+            "results": {c.name: {"decision": DECISION[a.verdict], "waiting_for_label": missing is not None, **a.report(),
+                                 "by_label": self.by_label(c, a.report()["n"])}
+                        for c in self.candidates for a, missing, _ in [audits[c.name]]},
         }
         m["run_id"] = make_run_id(m)
         return m
@@ -149,15 +159,21 @@ class Audit:
 def format_result(m: dict, no_reply: int = 0) -> str:
     limit = m["gate"]["max_worse"]
     unit = "cost" if m["gate"]["costs"] else "points"
-    show = (lambda x: f"{x:+.2f}") if m["gate"]["costs"] else (lambda x: f"{100 * x:+.0f}")
+    show = (lambda x: f"{x:+.2f}") if m["gate"]["costs"] else (lambda x: f"{100 * x:+.1f}")
     lines = [f"{m['agent']}: may a candidate replace production? At most {show(limit)} {unit} more errors allowed ({m['run_id']})"]
     for name, r in m["results"].items():
         lo, hi = r["delta_cs"]
-        text = {"pass": "PASS: safe to switch", "fail": "FAIL: worse than production",
-                "undecided": "not known yet: " + ("label more" if r["waiting_for_label"] else "no logs left, use a larger --n")}[r["decision"]]
+        text = {"pass": "PASS: safe to switch", "fail": "FAIL: worse than production (by how much is not settled)",
+                "undecided": "not known yet: " + ("label more" if r["waiting_for_label"] else (
+                    f"all {m['n_sample']} logs drawn are used, {m['log_window']['n_eligible']} are there: use a larger --n"
+                    if m["n_sample"] < m["log_window"]["n_eligible"] else "every log is used, wait for more"))}[r["decision"]]
         lines += [f"  {name}: {text}",
                   f"    error rate {show(lo)} to {show(hi)} {unit} vs production; answers differed in {r['disagreements']} of {r['n']} logs; "
                   "labels: " + (", ".join(f"{k} {v}" for k, v in r["labels"].items()) or "none")]
+        worse = {y: x for y, x in r["by_label"].items() if x[0] > x[1] + 1}
+        if worse and r["decision"] != "fail":  # an average within the limit can hide one label that got much worse
+            lines.append("    but more often wrong than production on: " + ", ".join(f"{y} ({a} against {b})" for y, (a, b) in list(worse.items())[:3])
+                         + ("" if m["gate"]["costs"] else ". If one of these matters more, give it a higher cost under gate.costs"))
         if (unsure := r["labels"].get(UNSURE, 0)) > 0.1 * max(1, r["disagreements"]):
             lines.append(f"    {unsure} 'not sure' answers count as no difference; too many of them can hide one")
     if no_reply:

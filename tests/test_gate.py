@@ -120,6 +120,14 @@ def test_costs_change_the_verdict(logs, tmp_path):
     assert costly.manifest()["results"]["risky"]["decision"] == "fail"
 
 
+def test_a_label_that_got_worse_is_named_under_a_pass(logs, tmp_path):
+    lost = lambda t: int(t.split()[1]) % 9 == 0  # a third of the refunds, 11% of all; everything else is right
+    x = Audit(SPEC, logs, [cand("c", lambda t: "other" if lost(t) else right(t))], 900, runs_dir=tmp_path)
+    label_all(x)
+    text = format_result(x.manifest())
+    assert "PASS" in text and "more often wrong than production on: refund (" in text and "gate.costs" in text
+
+
 def test_unsure_counts_as_no_difference_and_is_reported(logs, tmp_path):
     x = Audit(SPEC, logs, [cand("worse", wrong_in(0.6, "w"))], 300, runs_dir=tmp_path)
     label_all(x, lambda t: UNSURE)

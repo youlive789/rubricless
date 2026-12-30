@@ -39,11 +39,13 @@ class RunRegistry:
                 raise ValueError(f"{manifest['run_id']}: same inputs, different results "
                                  "(non-deterministic estimator or candidate?)")
         window = manifest.get("log_window") or {}
-        if window.get("source"):
+        # each command hashes the part of the logs it reads, so only runs of one kind can be compared; `ab` reads two versions only
+        if window.get("source") and manifest.get("kind") != "ab":
             # ponytail: reads every manifest; keep an index if a folder ever holds thousands
             for run_id in self.list():
-                old = self.load(run_id).get("log_window") or {}
-                if old.get("source") == window["source"] and old["hash"] != window["hash"]:
+                run = self.load(run_id)
+                old = run.get("log_window") or {}
+                if run.get("kind") == manifest.get("kind") and old.get("source") == window["source"] and old["hash"] != window["hash"]:
                     warnings.warn(f"{run_id} read different logs from the same source: late feedback or edited "
                                   "data; that run can no longer be reproduced", stacklevel=2)
         path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")

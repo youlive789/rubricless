@@ -105,7 +105,7 @@ The **[getting started guide](docs/guide.en.md)** covers how to write the rubric
 | `audit` | on production logs, asks for a label only where a candidate and production differ, and says whether you may switch | shows neither answer; name all candidates in one command |
 | `compare` | shows two candidates' answers blind and asks only "which is better?" | valid whenever you stop; about 60 decided pairs settle 70:30, about 280 settle 60:40 |
 | `ab` | compares how often people keep, edit or drop the output of two versions served at random | valid whenever you look; gives no verdict if the split was not random or not as declared; a score gap of 0.1 needs about 1,000 records ([simulation](docs/experiments/ab-simulation.md), Korean) |
-| `drift` | says when production changed since a date: the feedback score, or how often each label is given | may run every day without piling up false alarms; says what moved, not why; small changes need thousands of logs |
+| `drift` | says when production changed since a date: the feedback score, how often people correct or drop the output, or how often each label is given | may run every day without piling up false alarms; says what moved, not why; small changes need thousands of logs |
 | `diff` | compares two saved runs | shows which inputs changed first; `rubricless runs` lists the ids |
 
 The router above cannot tell candidates apart on free text (drafts, support replies), so a person decides with `compare`. It also takes your own answer files: one JSON object per line with `id`, `input` and `output`.

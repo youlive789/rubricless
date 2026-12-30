@@ -27,6 +27,7 @@ T0, SINCE = datetime(2026, 1, 1), datetime(2026, 3, 1)
 
 
 def stream(rng, before, after, drop=0.0, share=0.1, kind="iid"):
+    """`quiet`: most people leave no feedback; right answers are accepted 45% of the time, wrong ones corrected 70%."""
     logs = []
     people = [rng.uniform(-0.2, 0.2) for _ in range(30)]
     days = [rng.uniform(-0.05, 0.05) for _ in range(200)]
@@ -36,14 +37,19 @@ def stream(rng, before, after, drop=0.0, share=0.1, kind="iid"):
         lift = rng.choice(people) if kind == "people" else days[(t - T0).days] if kind == "days" else 0
         weights = SHARES if not new else [0.4 - (share - 0.1), *SHARES[1:4], share]
         ok = rng.random() < 0.8 + lift - drop * new
+        if kind == "quiet":
+            ok = rng.random() < 0.96 - drop * new
+        said = {"accepted": True} if ok else {"override": True, "corrected_output": "x"}
+        if kind == "quiet" and rng.random() > (0.45 if ok else 0.7):
+            said = {}
         logs.append(LogRecord(id=str(i), input="q", output=rng.choices(*((MANY, RARE) if kind == "rare" else (LABELS, weights)))[0],
-                              policy_version="v", signals={"edit_distance": rng.betavariate(0.5, 3)} if kind == "edits" else {"accepted": True} if ok else {"override": True, "corrected_output": "x"}, signal_status="final", timestamp=t))
+                              policy_version="v", signals={"edit_distance": rng.betavariate(0.5, 3)} if kind == "edits" else said, signal_status="final" if said or kind == "edits" else "none", timestamp=t))
     return logs
 
 
 def run(args):
     kind, before, after, drop, share, daily, seed = args
-    logs = stream(random.Random("third" + str(args)), before, after, drop, share, kind)
+    logs = stream(random.Random("fourth" + str(args)), before, after, drop, share, kind)
     looks = [SINCE + timedelta(days=d) for d in range(1, 57)] if daily else [None]
     seen = set()
     for end in looks:
@@ -57,10 +63,12 @@ if __name__ == "__main__":
     plan = [("iid", 2000, 500, 0, 0.1, False, 500), ("iid", 500, 560, 0, 0.1, True, 500), ("rare", 2000, 500, 0, 0.1, False, 500),
             ("rare", 500, 560, 0, 0.1, True, 200), ("edits", 2000, 500, 0, 0.1, False, 500), ("edits", 500, 50, 0, 0.1, False, 500),
             *[("iid", 2000, n, d, 0.1, False, 200) for d in (0.05, 0.1, 0.15, 0.3) for n in (100, 500, 2000)],
+            ("quiet", 2000, 500, 0, 0.1, False, 500), ("quiet", 500, 560, 0, 0.1, True, 500),
+            *[("quiet", 2000, n, d, 0.1, False, 200) for d in (0.05, 0.1, 0.15) for n in (100, 500)],
             *[("iid", 2000, n, 0, s, False, 200) for s in (0.15, 0.2) for n in (100, 500, 2000)],
             ("people", 2000, 500, 0, 0.1, False, 200), ("days", 2000, 500, 0, 0.1, False, 200), ("days", 20000, 5000, 0, 0.1, False, 60)]
-    print("logs, before, after, score drop, share of e, daily looks: any alarm / score / label e / runs")
+    print("logs, before, after, score drop, share of e, daily looks: any alarm / score / corrected / label e / runs")
     with ProcessPoolExecutor(6) as pool:
         for *setting, runs in plan:
             r = list(pool.map(run, [(*setting, s) for s in range(runs)], chunksize=5))
-            print(*setting, ":", sum(map(bool, r)), sum("feedback score" in x for x in r), sum("label e" in x for x in r), runs, flush=True)
+            print(*setting, ":", sum(map(bool, r)), sum("feedback score" in x for x in r), sum("corrected or dropped" in x for x in r), sum("label e" in x for x in r), runs, flush=True)
